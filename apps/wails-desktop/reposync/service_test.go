@@ -1,0 +1,218 @@
+package reposync
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tigawanna/tangerine/apps/wails-desktop/github"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/store"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/worker"
+)
+
+// fakeGitHub serves /user/repos, /user/starred and READMEs.
+type fakeGitHub struct {
+	mu          sync.Mutex
+	stars       []int64 // repo ids, oldest first
+	owned       []int64
+	readmeCalls int
+	limitOnce   bool // answer the next starred page 2 with a 429
+}
+
+func repoJSON(id int64) map[string]any {
+	return map[string]any{
+		"id": id, "node_id": fmt.Sprint("R_", id), "name": fmt.Sprint("r", id),
+		"full_name": fmt.Sprintf("o/r%d", id), "owner": map[string]any{"login": "o"},
+		"description": fmt.Sprintf("repo %d", id), "html_url": "https://github.com/o/r" + strconv.FormatInt(id, 10),
+		"topics": []string{"go"}, "created_at": "2020-01-01T00:00:00Z",
+		"updated_at": "2024-01-01T00:00:00Z", "pushed_at": "2024-01-01T00:00:00Z",
+	}
+}
+
+func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pageOf := func(ids []int64) []int64 {
+		start := (page - 1) * github.PageSize
+		if start >= len(ids) {
+			return nil
+		}
+		end := min(start+github.PageSize, len(ids))
+		if end < len(ids) {
+			w.Header().Set("Link", `<x>; rel="next"`)
+		}
+		return ids[start:end]
+	}
+	switch {
+	case r.URL.Path == "/user/repos":
+		var out []map[string]any
+		for _, id := range pageOf(f.owned) {
+			out = append(out, repoJSON(id))
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	case r.URL.Path == "/user/starred":
+		if page == 2 && f.limitOnce {
+			f.limitOnce = false
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		var out []map[string]any
+		for _, id := range pageOf(f.stars) {
+			out = append(out, map[string]any{"starred_at": "2024-02-01T00:00:00Z", "repo": repoJSON(id)})
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	default: // /repos/o/rN/readme
+		f.readmeCalls++
+		fmt.Fprintf(w, "# %s", r.URL.Path)
+	}
+}
+
+// fakeEmbedder returns a fixed vector.
+type fakeEmbedder struct{ calls int }
+
+func (e *fakeEmbedder) Model() string { return "fake" }
+func (e *fakeEmbedder) Embed(context.Context, string) ([]float32, error) {
+	e.calls++
+	v := make([]float32, store.EmbeddingDims)
+	v[0] = 1
+	return v, nil
+}
+
+// queue runs jobs in order, honouring dedup keys, in place of worker.Service.
+type queue struct {
+	jobs []worker.Job
+	keys map[string]bool
+}
+
+func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
+	ctx := context.Background()
+	gh := &fakeGitHub{limitOnce: true}
+	for i := int64(1); i <= 250; i++ {
+		gh.stars = append(gh.stars, i)
+	}
+	gh.owned = []int64{7, 1000} // 7 is also starred
+	srv := httptest.NewServer(gh)
+	defer srv.Close()
+
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	q := &queue{keys: map[string]bool{}}
+	embedder := &fakeEmbedder{}
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := New(Deps{
+		Store: db,
+		GitHub: github.New(func(context.Context) (string, error) { return "tok", nil },
+			github.Options{BaseURL: srv.URL, Log: discard}),
+		Embedder: embedder,
+		Enqueue: func(_ context.Context, kind string, payload any, opts ...worker.Option) error {
+			// Dedup keys are opaque here; key on kind+payload instead.
+			raw, _ := json.Marshal(payload)
+			key := kind + string(raw)
+			if q.keys[key] {
+				return nil
+			}
+			q.keys[key] = true
+			q.jobs = append(q.jobs, worker.Job{Kind: kind, Payload: raw})
+			return nil
+		},
+		Viewer: func() string { return "u1" },
+		Log:    discard,
+	})
+	handlers := map[string]worker.Handler{KindList: svc.handleList, KindEnrich: svc.handleEnrich, KindEmbed: svc.handleEmbed}
+	drain := func() (ran map[string]int) {
+		ran = map[string]int{}
+		for retries := 0; len(q.jobs) > 0; {
+			job := q.jobs[0]
+			q.jobs = q.jobs[1:]
+			if err := handlers[job.Kind](ctx, job); err != nil {
+				if retries++; retries > 5 {
+					t.Fatalf("%s keeps failing: %v", job.Kind, err)
+				}
+				q.jobs = append(q.jobs, job) // given back (RetryIn or error)
+				continue
+			}
+			ran[job.Kind]++
+		}
+		return ran
+	}
+
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ran := drain()
+	counts, err := db.Counts(ctx, "u1", "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := store.Counts{Owned: 2, Starred: 250, Repos: 251, Enriched: 251, Embedded: 251}
+	if counts != want {
+		t.Fatalf("counts = %+v, want %+v", counts, want)
+	}
+	if ran[KindList] != 4 || ran[KindEnrich] != 251 || embedder.calls != 251 {
+		t.Fatalf("ran = %v, embeds = %d", ran, embedder.calls)
+	}
+	status, err := svc.Status()
+	if err != nil || status.Running {
+		t.Fatalf("status = %+v, %v; want finished", status, err)
+	}
+
+	// Second sync: one repo unstarred, nothing pushed. Only list pages run;
+	// no README is fetched again and nothing re-embeds.
+	gh.mu.Lock()
+	gh.stars = gh.stars[1:] // unstar repo 1
+	readmesBefore := gh.readmeCalls
+	gh.mu.Unlock()
+	time.Sleep(2 * time.Millisecond) // new run id
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ran = drain()
+	counts, _ = db.Counts(ctx, "u1", "fake")
+	want = store.Counts{Owned: 2, Starred: 249, Repos: 250, Enriched: 250, Embedded: 250}
+	if counts != want {
+		t.Fatalf("after unstar counts = %+v, want %+v", counts, want)
+	}
+	if ran[KindEnrich] != 0 || gh.readmeCalls != readmesBefore || embedder.calls != 251 {
+		t.Fatalf("second run re-fetched: ran=%v readmes=%d embeds=%d", ran, gh.readmeCalls-readmesBefore, embedder.calls)
+	}
+	if ids, _ := db.ReposWithoutEmbedding(ctx, "fake"); len(ids) != 0 {
+		t.Fatalf("pruned repo left behind: %v", ids)
+	}
+}
+
+func TestStubEmbedderSkipsWithoutFailing(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.StartRun(ctx, "u1", store.Star, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SavePage(ctx, "u1", store.Star, "r1", 1, []store.Listed{{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(Deps{Store: db, Viewer: func() string { return "u1" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err := svc.handleEmbed(ctx, worker.Job{Kind: KindEmbed, Payload: json.RawMessage(`{"repoId":1}`)}); err != nil {
+		t.Fatalf("stub embed should skip, got %v", err)
+	}
+	if ids, _ := db.ReposWithoutEmbedding(ctx, "stub"); len(ids) != 1 {
+		t.Fatalf("want repo 1 still waiting for an embedding, got %v", ids)
+	}
+}

@@ -4,11 +4,10 @@
 // Jobs live in their own SQLite file (liustack/sqlite + its queue package):
 // durable on publish, retried on error or panic, dead-lettered after repeated
 // failure. The main app data (repos, embeddings for RAG) is meant to live in a
-// separate Turso database; nothing here touches it yet.
+// separate Turso database (package store).
 //
-// What is wired: open the queue DB, publish typed jobs, consume them with a
-// handler per Kind. What is not: any real handler. Register yours with
-// Handle before the service starts, e.g. in main.go:
+// Register a handler per Kind with Handle before the service starts, e.g. in
+// main.go (package reposync registers the repo sync's):
 //
 //	jobs := worker.NewService(path, logger)
 //	worker.Handle(jobs, "repo.sync", func(ctx context.Context, job worker.Job) error { ... })
@@ -24,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/liustack/sqlite"
 	"github.com/liustack/sqlite/queue"
@@ -72,8 +72,59 @@ func Handle(s *Service, kind string, h Handler) {
 	s.handlers[kind] = h
 }
 
+// Option tunes Enqueue: Dedup, Delay.
+type Option = queue.PublishOption
+
+// Dedup lets only one job with key into the queue: a second Enqueue with it
+// does nothing until 24 hours after the first was handled. Put a run id in
+// keys that must run again in a later run.
+func Dedup(key string) Option { return queue.Dedup(key) }
+
+// Delay holds a job back for d.
+func Delay(d time.Duration) Option { return queue.Delay(d) }
+
+// RetryIn, returned by a Handler, gives the job back to run again after d
+// without counting it as a failed attempt: for a service that asks us to
+// wait (GitHub rate limits).
+func RetryIn(d time.Duration) error {
+	if d < time.Second {
+		d = time.Second
+	}
+	return queue.RetryIn(d)
+}
+
+// Workers is how many jobs run at once.
+const Workers = 4
+
+// Stats is the queue's backlog.
+type Stats struct {
+	Waiting int `json:"waiting"` // ready to run
+	Delayed int `json:"delayed"` // waiting out a delay or retry
+	Running int `json:"running"`
+	Dead    int `json:"dead"` // gave up after repeated failures
+}
+
+// QueueStats reports the backlog.
+func QueueStats(ctx context.Context, s *Service) (Stats, error) {
+	if s.q == nil {
+		return Stats{}, errors.New("worker: not started")
+	}
+	subs, err := s.q.Stats(ctx)
+	if err != nil {
+		return Stats{}, err
+	}
+	var out Stats
+	for _, sub := range subs {
+		out.Waiting += sub.Waiting
+		out.Delayed += sub.Delayed
+		out.Running += sub.Held
+		out.Dead += sub.Dead
+	}
+	return out, nil
+}
+
 // Enqueue publishes a job. The message is on disk when it returns.
-func Enqueue(ctx context.Context, s *Service, kind string, payload any) error {
+func Enqueue(ctx context.Context, s *Service, kind string, payload any, opts ...Option) error {
 	if s.q == nil {
 		return errors.New("worker: not started")
 	}
@@ -85,7 +136,7 @@ func Enqueue(ctx context.Context, s *Service, kind string, payload any) error {
 	if err != nil {
 		return err
 	}
-	return s.q.Publish(ctx, body)
+	return s.q.Publish(ctx, body, opts...)
 }
 
 // ServiceStartup opens the queue database and starts consuming.
@@ -109,7 +160,7 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	s.done = make(chan struct{})
 	go func() {
 		defer close(s.done)
-		err := q.Consume(runCtx, s.dispatch)
+		err := q.Consume(runCtx, s.dispatch, queue.Workers(Workers))
 		if err != nil && !errors.Is(err, context.Canceled) {
 			s.log.Error("consume stopped", "error", err)
 		}

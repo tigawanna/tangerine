@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/adrg/xdg"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/auth"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/github"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/reposync"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -24,6 +27,7 @@ const appID = "com.tigawanna.tangerine"
 func init() {
 	// Typed event for the generated bindings (frontend/bindings/events).
 	application.RegisterEvent[auth.SessionInfo](auth.ChangedEvent)
+	application.RegisterEvent[reposync.Changed](reposync.ChangedEvent)
 }
 
 func main() {
@@ -36,7 +40,31 @@ func main() {
 
 	// Background jobs: their own SQLite file under $XDG_DATA_HOME/Tangerine
 	// (~/.local/share/Tangerine on Linux). Register handlers with worker.Handle.
-	jobs := worker.NewService(filepath.Join(xdg.DataHome, "Tangerine", "jobs.db"), logger)
+	dataDir := filepath.Join(xdg.DataHome, "Tangerine")
+	jobs := worker.NewService(filepath.Join(dataDir, "jobs.db"), logger)
+
+	// Repo sync: crawls owned + starred repos into the Turso store
+	// (tangerine.db), fetches READMEs, embeds (stub embedder for now).
+	gh := github.New(func(context.Context) (string, error) {
+		return authService.GithubAccessToken()
+	}, github.Options{Log: logger})
+	repos := reposync.New(reposync.Deps{
+		StorePath: filepath.Join(dataDir, "tangerine.db"),
+		GitHub:    gh,
+		Embedder:  reposync.StubEmbedder{},
+		Enqueue: func(ctx context.Context, kind string, payload any, opts ...worker.Option) error {
+			return worker.Enqueue(ctx, jobs, kind, payload, opts...)
+		},
+		Stats: func(ctx context.Context) (worker.Stats, error) { return worker.QueueStats(ctx, jobs) },
+		Viewer: func() string {
+			if user := authService.Session().User; user != nil {
+				return user.ID
+			}
+			return ""
+		},
+		Log: logger,
+	})
+	reposync.Register(repos, jobs)
 
 	app := application.New(application.Options{
 		Name:        "Tangerine",
@@ -44,6 +72,8 @@ func main() {
 		Logger:      logger,
 		Services: []application.Service{
 			application.NewService(authService),
+			// Before jobs: the store opens before handlers run, closes after.
+			application.NewService(repos),
 			application.NewService(jobs),
 		},
 		// One window: a second launch focuses the first instead.

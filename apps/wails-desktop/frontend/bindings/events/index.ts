@@ -13,3 +13,8 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
  */
 export const AuthChanged = "auth:changed";
 
+/**
+ * Name of the custom event "repos:sync".
+ */
+export const ReposSync = "repos:sync";
+
