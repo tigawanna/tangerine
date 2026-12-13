@@ -69,3 +69,4 @@ data/
 # evlog local NDJSON drains (repo-root + per-app)
 .evlog/
 **/.evlog/
+.vitest/

@@ -1,5 +1,5 @@
 import { RequestError } from "octokit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   isGithubRateLimited,
   isIgnorableGraphqlAggregateError,
@@ -52,11 +52,13 @@ describe("isGithubRateLimited", () => {
 
   it("detects GraphQL RATE_LIMITED body errors", () => {
     expect(
-      isGithubRateLimited({ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }),
+      isGithubRateLimited({
+        errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }],
+      }),
     ).toBe(true);
   });
 
-  it("detects soft result envelopes with error: \"429\"", () => {
+  it('detects soft result envelopes with error: "429"', () => {
     expect(isGithubRateLimited({ data: null, error: "429" })).toBe(true);
     expect(isGithubRateLimited({ data: { ok: true }, error: null })).toBe(false);
   });

@@ -19,6 +19,11 @@ export default defineConfig({
     ],
   },
   test: {
+    // Vitest v4 compatibility: preserve mock call history.
+    // Remove after tests no longer rely on calls from setup or earlier tests.
+    // https://viteplus.dev/guide/vitest-v5#remove-unneeded-compatibility-settings
+    // https://vitest.dev/guide/migration/#clearmocks-is-enabled-by-default
+    clearMocks: false,
     // Unit tests only — Playwright lives in **/e2e/** as *.spec.ts and must not run under Vitest.
     include: ["**/*.test.{ts,tsx}"],
     exclude: [

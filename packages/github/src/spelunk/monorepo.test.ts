@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { detectMonorepoKind } from "./detect-monorepo";
 import { findReadmeInDir, listPackageUnitDirs } from "./package-units";
 import type { RepoArtifact } from "./types";

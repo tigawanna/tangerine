@@ -1,6 +1,10 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "ui": "tui",
+  "futureFlags": {
+    "experimentalGoWorkspaces": true,
+    "experimentalTaskCommand": true
+  },
   "globalEnv": [
     "NODE_ENV",
     "PORT",
@@ -31,7 +35,19 @@
     "QUEUE_DATABASE_PATH",
     "QUEUE_DATABASE_URL",
     "GEMMA_MODEL_PATH",
-    "GEMMA_DTYPE"
+    "GEMMA_DTYPE",
+    "PKG_CONFIG_PATH",
+    "LD_LIBRARY_PATH",
+    "TANGERINE_API_URL",
+    "TANGERINE_SIGN_IN_URL",
+    "TANGERINE_LOOPBACK_PORT"
+  ],
+  "globalPassThroughEnv": [
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "WAILS_VITE_PORT"
   ],
   "tasks": {
     "build": {

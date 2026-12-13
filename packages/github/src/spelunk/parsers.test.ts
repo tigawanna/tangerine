@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { discoverManifestCandidates } from "./manifest-paths";
 import { parseCargoToml } from "./parsers/cargo";
 import { parseComposerJson } from "./parsers/composer";

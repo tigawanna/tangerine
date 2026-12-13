@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { resolveServerGemmaOptions } from "./node-runtime/options.js";
 import { resolveWebGemmaOptions } from "./web-options.js";
 

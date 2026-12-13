@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { clipReadmeSummary, README_SUMMARY_LINES } from "./readme-summary";
 
 describe("clipReadmeSummary", () => {
