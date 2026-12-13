@@ -1,15 +1,16 @@
-import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { initLogger } from "evlog";
 import { createFsDrain } from "evlog/fs";
 import { evlog, type EvlogVariables } from "evlog/hono";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { AUTHORIZED_ORIGINS, envVariables } from "./env";
-import { EVLOG_FS_DIR } from "./lib/evlog-dir";
 import { auth } from "./lib/auth";
-import { viewerRoute } from "./routes/viewer/route";
-import { homeRoute } from "./routes/home/route";
+import { EVLOG_FS_DIR } from "./lib/evlog-dir";
 import { adminRoute } from "./routes/admin/route";
 import { debugRoute } from "./routes/debug/route";
+import { healthRoute } from "./routes/health/route";
+import { homeRoute } from "./routes/home/route";
+import { viewerRoute } from "./routes/viewer/route";
 
 const isProd = envVariables.NODE_ENV === "production";
 
@@ -47,6 +48,7 @@ export const app = new Hono<EvlogVariables>()
   )
   .route("/", homeRoute)
   .on(["POST", "GET"], "/auth/*", (c) => auth.handler(c.req.raw))
+  .route("/health", healthRoute)
   .route("/viewer", viewerRoute)
   .route("/admin", adminRoute)
   .route("/debug", debugRoute);
