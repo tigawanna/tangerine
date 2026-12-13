@@ -10,3 +10,7 @@ build/ios/xcode/gen/
 build/android/overlay.json
 build/android/gen/# Dev-only overrides read by `wails3 dev` (devenv.go)
 .env
+
+# Captured GitHub fixtures: real (possibly private) repo data, regenerate with
+# `pnpm github:fixtures`. The testdata/README.md is tracked; JSON is not.
+github/testdata/capture/

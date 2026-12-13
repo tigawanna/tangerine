@@ -45,9 +45,15 @@ func main() {
 
 	// Repo sync: crawls owned + starred repos into the Turso store
 	// (tangerine.db), fetches READMEs, embeds (stub embedder for now).
+	// Set TANGERINE_GITHUB_BASE_URL to replay captured responses from the
+	// github/testserver mock instead of hitting GitHub.
+	ghOpts := github.Options{Log: logger}
+	if baseURL := os.Getenv("TANGERINE_GITHUB_BASE_URL"); baseURL != "" {
+		ghOpts.BaseURL = baseURL
+	}
 	gh := github.New(func(context.Context) (string, error) {
 		return authService.GithubAccessToken()
-	}, github.Options{Log: logger})
+	}, ghOpts)
 	repos := reposync.New(reposync.Deps{
 		StorePath: filepath.Join(dataDir, "tangerine.db"),
 		GitHub:    gh,
