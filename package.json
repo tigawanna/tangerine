@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "turbo run build --filter=web",
-    "dev": "turbo run dev --filter=!wails --filter=!@repo/wails --filter=!go-workspace",
+    "dev": "turbo run dev --filter=!desktop --filter=!@repo/wails --filter=!go-workspace",
     "dev:web": "turbo run dev --filter=web",
     "dev:desktop:all": "turbo run dev --filter=api --filter=web --filter=desktop",
     "dev:wails:all": "turbo run dev --filter=api --filter=web --filter=wails",

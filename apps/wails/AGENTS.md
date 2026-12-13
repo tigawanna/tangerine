@@ -21,6 +21,7 @@ Turbo sees this directory as the Go package `wails` (via root `go.work` + `exper
 
 | Command              | What it does                                        |
 | -------------------- | --------------------------------------------------- |
+| `pnpm dev`           | `api` + `web` + this app; skips the Deno desktop    |
 | `pnpm dev:wails:all` | `api` + `web` + this app (`wails3 task dev`)        |
 | `pnpm wails:dev`     | This app only (needs `api` :5000 and `web` :3064)   |
 | `pnpm wails:build`   | Frontend build + `wails3 build` → `apps/wails/bin/` |
