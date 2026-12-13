@@ -50,6 +50,8 @@ The WebView reads the session with `Service.Session()` and the `auth:changed` ev
 
 # Conventions
 
-Root conventions apply to `frontend/` (React Compiler, `@/` imports, shadcn in `components/ui/` only, theme tokens, `data-test`). Routes: folder + `index.tsx`, layouts are `layout.tsx`, `-components/` for colocated UI. Signed-in routes live under `routes/_app/` (guarded by the Go session, not cookies). Sidebar entries: `NAV_ITEMS` in [`AppShell.tsx`](frontend/src/routes/_app/-components/AppShell.tsx).
+Root conventions apply to `frontend/` (React Compiler, `@/` imports, shadcn in `components/ui/` only, theme tokens, `data-test`). Routes: folder + `index.tsx`, layouts are `layout.tsx`, `-components/` for colocated UI. Signed-in routes live under `routes/_app/` (guarded by the Go session, not cookies). Sidebar entries: `primaryRoutes` in [`sidebar-routes.ts`](frontend/src/routes/_app/-components/sidebar/sidebar-routes.ts) (tab labels/icons come from it too).
+
+**Shell (ported from Crafted):** collapsible shadcn sidebar (icon rail, Ctrl/Cmd+B) + editor-style tabs. Every `_app` location is a tab (pathname-keyed, search ignored), persisted in `localStorage` (`tangerine-desktop-tabs`); launch reopens the last active tab (`routes/index.tsx`). Pure tab logic + tests: [`src/modules/desktop-shell/`](frontend/src/modules/desktop-shell/). Shortcuts: Ctrl/Cmd+W close, Ctrl/Cmd+Shift+T reopen, Ctrl+Tab / Ctrl+Shift+Tab cycle, Alt+←/→ back/forward. Right-click a tab to close others / pin; drag to reorder.
 
 Go: exported methods on a bound service are callable from the WebView. Use package functions (like `auth.OnSignedIn`, `worker.Handle`) for Go-only wiring. Never log tokens, codes or verifiers.
