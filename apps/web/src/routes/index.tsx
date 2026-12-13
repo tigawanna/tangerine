@@ -1,4 +1,5 @@
 import { LandingClosingCta } from "@/routes/-components/landing/LandingClosingCta";
+import { LandingDesktopCta } from "@/routes/-components/landing/LandingDesktopCta";
 import { LandingFeatures } from "@/routes/-components/landing/LandingFeatures";
 import { LandingFooter } from "@/routes/-components/landing/LandingFooter";
 import { LandingHero } from "@/routes/-components/landing/LandingHero";
@@ -80,6 +81,7 @@ function LandingPage() {
       <main>
         <LandingHero />
         <LandingFeatures />
+        <LandingDesktopCta />
         <LandingClosingCta />
       </main>
       <LandingFooter />

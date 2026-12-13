@@ -25,8 +25,8 @@ out/
 build
 dist
 
-# Deno Desktop local compile / CEF staging (apps/desktop/desktop/*.so etc.)
-apps/desktop/desktop/
+# Deno Desktop local compile / CEF staging (apps/deno-desktop/desktop/*.so etc.)
+apps/deno-desktop/desktop/
 **/*.so
 
 

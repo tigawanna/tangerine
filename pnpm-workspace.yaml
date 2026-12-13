@@ -1,9 +1,9 @@
 packages:
   - apps/web
-  - apps/desktop
+  - apps/deno-desktop
   - apps/electron
   - apps/api
-  - apps/wails/frontend
+  - apps/wails-desktop/frontend
   - packages/*
 
 catalog:

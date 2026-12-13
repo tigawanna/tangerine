@@ -2,7 +2,7 @@
 
 GitHub-only Better Auth. **Secrets and session issuance live on `apps/api`.** Frontends and desktop shells are clients.
 
-Shared constants / helpers: [`packages/auth`](../packages/auth/AGENTS.md). Per-app wiring notes: [`apps/api`](../apps/api/AGENTS.md), [`apps/web`](../apps/web/AGENTS.md), [`apps/desktop`](../apps/desktop/AGENTS.md), [`apps/electron`](../apps/electron/AGENTS.md).
+Shared constants / helpers: [`packages/auth`](../packages/auth/AGENTS.md). Per-app wiring notes: [`apps/api`](../apps/api/AGENTS.md), [`apps/web`](../apps/web/AGENTS.md), [`apps/deno-desktop`](../apps/deno-desktop/AGENTS.md), [`apps/electron`](../apps/electron/AGENTS.md).
 
 **Vercel / Turso / same-origin `/api` proxy (ops):** [`vercel-deploy.md`](./vercel-deploy.md).
 
@@ -40,7 +40,7 @@ Desktop sign-in **starts in the native app**. The webview only kicks off auth; t
 | ------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | **Web** (`apps/web`)     | Browser cookies on the **web** origin (`/api` → API proxy) | `authClient` / `honoClient` → `VITE_APP_URL` + `credentials: "include"`         |
 | **Deno Desktop**         | Deno disk jar `~/.config/tangerine-desktop/session.json`   | Preload `fetch` + `Authorization: Bearer` + `Origin: com.tigawanna.tangerine:/` |
-| **Wails** (`apps/wails`) | OS keychain via Go `auth/` (raw session token + user)      | Go `net/http` + `Authorization: Bearer` + `Origin: com.tigawanna.tangerine:/`   |
+| **Wails** (`apps/wails-desktop`) | OS keychain via Go `auth/` (raw session token + user)      | Go `net/http` + `Authorization: Bearer` + `Origin: com.tigawanna.tangerine:/`   |
 | **Electron**             | Main-process `@better-auth/electron` storage               | Official Electron client (sets Origin for you)                                  |
 | **Desktop UI webview**   | None for auth — UI only                                    | `bindings.*` when present                                                       |
 
@@ -58,7 +58,7 @@ Do **not** bake `GITHUB_CLIENT_SECRET` into web or desktop. GitHub callback is a
 | -------------- | ------- | --------------------------------------------------------------- |
 | `apps/api`     | `:5000` | Better Auth + Hono                                              |
 | `apps/web`     | `:3064` | Browser + **desktop browser-half** sign-in (`VITE_SIGN_IN_URL`) |
-| `apps/desktop` | `:3070` | Native window UI (`VITE_APP_URL`)                               |
+| `apps/deno-desktop` | `:3070` | Native window UI (`VITE_APP_URL`)                               |
 
 Desktop token exchange must hit **`:5000`**, never `:3070`.
 
@@ -108,7 +108,7 @@ Use `@better-auth/electron` in main (`electronClient` + `storage()`). Same web `
 - `VITE_API_URL=http://localhost:5000` (proxy upstream only)
 - No GitHub secrets
 
-### `apps/desktop`
+### `apps/deno-desktop`
 
 - `VITE_APP_URL=http://localhost:3070`
 - `VITE_API_URL=http://localhost:5000` (token exchange + session)
@@ -246,8 +246,8 @@ Optional: `DENO_DESKTOP_DEVTOOLS=1` (CEF backend) for webview DevTools.
 | API Better Auth                             | `apps/api/src/lib/auth.ts`                                                              |
 | Web sign-in + loopback handoff              | `apps/web/src/routes/auth/-components/GitHubSignIn.tsx`                                 |
 | Web “close this tab” after desktop handoff  | `apps/web/src/routes/auth/desktop-done/index.tsx`                                       |
-| Deno PKCE / loopback / jar                  | `apps/desktop/deno/auth/` (`auth.ts` re-exports)                                        |
-| Deno window + bindings                      | `apps/desktop/deno/window.ts`                                                           |
-| Desktop UI auth / dashboard guards          | `apps/desktop/src/routes/auth/index.tsx`, `.../_dashboard/layout.tsx`                   |
+| Deno PKCE / loopback / jar                  | `apps/deno-desktop/deno/auth/` (`auth.ts` re-exports)                                        |
+| Deno window + bindings                      | `apps/deno-desktop/deno/window.ts`                                                           |
+| Desktop UI auth / dashboard guards          | `apps/deno-desktop/src/routes/auth/index.tsx`, `.../_dashboard/layout.tsx`                   |
 | Protocol constants                          | `packages/auth/src/electron.ts` (`ELECTRON_PROTOCOL_SCHEME`, `ELECTRON_TRUSTED_ORIGIN`) |
 | Electron main client                        | `apps/electron/src/main/lib/auth-client.ts`                                             |

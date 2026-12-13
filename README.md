@@ -21,7 +21,17 @@ A Relay-powered SPA for people who live in GitHub but hate the full-page reload 
 - Fast tab/filter navigation backed by URL state, with data preloaded before the route renders.
 - A polished public landing page with prerendered SEO, JSON-LD, and dynamic OG images.
 
-### Desktop app (`apps/desktop`)
+### Desktop app (`apps/wails-desktop`)
+
+The desktop app we ship: a small Wails v3 binary (Go + the system WebView). Signs in with GitHub through the system browser, keeps the session in the OS keychain, and has a tabbed shell with theme and font settings. Install the latest release:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tigawanna/tangerine/main/scripts/install.sh | sh
+```
+
+On Windows (PowerShell): `irm https://raw.githubusercontent.com/tigawanna/tangerine/main/scripts/install.ps1 | iex`. Details: [`apps/wails-desktop/AGENTS.md`](apps/wails-desktop/AGENTS.md).
+
+### Deno desktop app (`apps/deno-desktop`, not released)
 
 A local-first research tool for your GitHub corpus.
 
@@ -47,7 +57,7 @@ flowchart LR
   end
 
   subgraph Native["Desktop (Deno)"]
-    Desk["apps/desktop<br/>TanStack Start UI"]
+    Desk["apps/deno-desktop<br/>TanStack Start UI"]
     Preload["Deno preload<br/>PKCE + loopback + session jar"]
     Elysia["Embedded Elysia API"]
     Local[("PGlite + pgvector")]
@@ -223,7 +233,7 @@ Desktop clients reuse the same `/auth` page with PKCE parameters and a `loopback
 
 ---
 
-## Desktop: `apps/desktop`
+## Desktop: `apps/deno-desktop`
 
 A TanStack Start app packaged by [`deno desktop`](https://docs.deno.com/runtime/desktop/) into a native window. Server code runs directly in the Deno process — no main/renderer IPC split.
 
@@ -266,7 +276,7 @@ The full story is written up as a five-part series:
 | 4   | [Live activity bus (Elysia SSE + pub/sub)](https://www.tigawanna.vip/blogs/live-activity-bus-elysia-sse-pubsub-powered-by-nodejs-event-emitter-ojk) |
 | 5   | [Setting up vector search for GitHub starred repos](https://www.tigawanna.vip/blogs/setting-up-vector-search-for-github-starred-repos-6f5)          |
 
-The same material lives in-repo as [`apps/desktop/docs/local-rag/`](apps/desktop/docs/local-rag/README.md).
+The same material lives in-repo as [`apps/deno-desktop/docs/local-rag/`](apps/deno-desktop/docs/local-rag/README.md).
 
 ---
 
@@ -318,7 +328,7 @@ pnpm install
 ```bash
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
-cp apps/desktop/.env.example apps/desktop/.env   # desktop only
+cp apps/deno-desktop/.env.example apps/deno-desktop/.env   # desktop only
 ```
 
 Create a GitHub OAuth app with the callback:
@@ -331,13 +341,14 @@ Then fill in `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and a `BETTER_AUTH_SECR
 
 ### Run
 
-| Command                          | What it starts                                 |
-| -------------------------------- | ---------------------------------------------- |
-| `pnpm dev:desktop:all`           | API + web + native desktop window              |
-| `pnpm dev:web`                   | Web only (`:3064`) — API still needed for auth |
-| `pnpm --filter api dev`          | API only (`:5000`)                             |
-| `pnpm --filter desktop dev`      | Native desktop window (`:3070`)                |
-| `pnpm --filter desktop dev:vite` | Desktop UI in a normal browser                 |
+| Command                               | What it starts                                 |
+| ------------------------------------- | ---------------------------------------------- |
+| `pnpm dev`                            | API + web + Wails desktop (skips Deno desktop) |
+| `pnpm dev:deno-desktop:all`           | API + web + Deno desktop window                |
+| `pnpm dev:web`                        | Web only (`:3064`) — API still needed for auth |
+| `pnpm --filter api dev`               | API only (`:5000`)                             |
+| `pnpm --filter deno-desktop dev`      | Native desktop window (`:3070`)                |
+| `pnpm --filter deno-desktop dev:vite` | Desktop UI in a normal browser                 |
 
 Ports: API `5000` · Web `3064` · Desktop `3070`.
 
@@ -347,7 +358,7 @@ Ports: API `5000` · Web `3064` · Desktop `3070`.
 pnpm check-types        # TypeScript across the monorepo
 pnpm quality            # Format + lint
 pnpm --filter api db:migrate
-pnpm --filter desktop db:setup
+pnpm --filter deno-desktop db:setup
 pnpm --filter web relay # regenerate Relay artifacts after GraphQL edits
 ```
 
@@ -396,11 +407,11 @@ The parts worth reading if you want the short version of what this project taugh
 | [`docs/vercel-deploy.md`](docs/vercel-deploy.md)                                                            | Hono packing, Turso, proxy, OAuth traps                   |
 | [`docs/backstage-list-pattern.md`](docs/backstage-list-pattern.md)                                          | Search + pagination conventions for list screens          |
 | [`docs/takumi.md`](docs/takumi.md)                                                                          | Dynamic OG images with Takumi in TanStack Start           |
-| [`apps/desktop/docs/local-rag/`](apps/desktop/docs/local-rag/README.md)                                     | Five-chapter local RAG walkthrough                        |
+| [`apps/deno-desktop/docs/local-rag/`](apps/deno-desktop/docs/local-rag/README.md)                           | Five-chapter local RAG walkthrough                        |
 | [Published article series](https://www.tigawanna.vip/blogs/bulding-a-local-rag-tool-with-deno-desktop-31d4) | The same five chapters as live posts on tigawanna.vip     |
 | [`apps/web/README.md`](apps/web/README.md)                                                                  | Web app specifics                                         |
 | [`apps/api/README.md`](apps/api/README.md)                                                                  | API specifics                                             |
-| [`apps/desktop/README.md`](apps/desktop/README.md)                                                          | Desktop packaging, icons, and native shell                |
+| [`apps/deno-desktop/README.md`](apps/deno-desktop/README.md)                                                | Desktop packaging, icons, and native shell                |
 
 ---
 

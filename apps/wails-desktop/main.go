@@ -1,0 +1,110 @@
+package main
+
+import (
+	"embed"
+	"log"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/adrg/xdg"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/auth"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/worker"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// The frontend build (frontend/dist) is embedded into the binary.
+//
+//go:embed all:frontend/dist
+var assets embed.FS
+
+const appID = "com.tigawanna.tangerine"
+
+func init() {
+	// Typed event for the generated bindings (frontend/bindings/events).
+	application.RegisterEvent[auth.SessionInfo](auth.ChangedEvent)
+}
+
+func main() {
+	// `wails3 dev` only: apps/wails-desktop/.env (see .env.example).
+	loadDevEnv(".env")
+	logger := newLogger()
+
+	authService := auth.NewService(auth.LoadConfig(), logger)
+	auth.OnSignedIn(authService, focusMainWindow)
+
+	// Background jobs: their own SQLite file under $XDG_DATA_HOME/Tangerine
+	// (~/.local/share/Tangerine on Linux). Register handlers with worker.Handle.
+	jobs := worker.NewService(filepath.Join(xdg.DataHome, "Tangerine", "jobs.db"), logger)
+
+	app := application.New(application.Options{
+		Name:        "Tangerine",
+		Description: "Tangerine desktop",
+		Logger:      logger,
+		Services: []application.Service{
+			application.NewService(authService),
+			application.NewService(jobs),
+		},
+		// One window: a second launch focuses the first instead.
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: appID,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				focusMainWindow()
+			},
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		// Must match the .desktop file name so the dock shows the right icon.
+		Linux: application.LinuxOptions{ApplicationID: appID},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:  "Tangerine",
+		Width:  1280,
+		Height: 840,
+		Mac: application.MacWindow{
+			InvisibleTitleBarHeight: 50,
+			Backdrop:                application.MacBackdropTranslucent,
+			TitleBar:                application.MacTitleBarHiddenInset,
+		},
+		BackgroundColour: application.NewRGB(27, 25, 19),
+		URL:              "/",
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// focusMainWindow brings the app forward after the browser hands back.
+func focusMainWindow() {
+	app := application.Get()
+	if app == nil {
+		return
+	}
+	windows := app.Window.GetAll()
+	if len(windows) == 0 {
+		return
+	}
+	windows[0].Show()
+	windows[0].Focus()
+}
+
+// newLogger logs to stderr; TANGERINE_LOG_LEVEL=debug for more.
+func newLogger() *slog.Logger {
+	level := slog.LevelInfo
+	switch strings.ToLower(os.Getenv("TANGERINE_LOG_LEVEL")) {
+	case "debug":
+		level = slog.LevelDebug
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+}

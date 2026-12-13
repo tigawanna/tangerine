@@ -11,6 +11,6 @@
   "typescript.tsdk": "node_modules/typescript/lib",
   "typescript.enablePromptUseWorkspaceTsdk": true,
   "deno.enable": true,
-  "deno.enablePaths": ["apps/desktop"],
-  "deno.config": "apps/desktop/deno.json"
+  "deno.enablePaths": ["apps/deno-desktop"],
+  "deno.config": "apps/deno-desktop/deno.json"
 }
