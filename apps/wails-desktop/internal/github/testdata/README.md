@@ -41,7 +41,7 @@ Regenerate it whenever you want a fresh sample.
 matching `If-None-Match` returns a free 304 even though only the original 200
 was captured.
 
-**In a Go test** (from `apps/wails-desktop/internal/github` or `reposync`):
+**In a Go test** (from `apps/wails-desktop/internal/github` or `repoingest`):
 
 ```go
 srv := testserver.New(t, "testdata/capture") // httptest server, auto-closed

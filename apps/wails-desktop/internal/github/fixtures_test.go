@@ -102,7 +102,7 @@ func TestCapturedPaging(t *testing.T) {
 	}
 }
 
-// A long wait is handed back to the caller, exactly as reposync expects.
+// A long wait is handed back to the caller, exactly as repoingest expects.
 func TestCapturedLongWaitIsHandedBack(t *testing.T) {
 	srv := capturedServer(t)
 	client := New(func(context.Context) (string, error) { return "tok", nil }, Options{

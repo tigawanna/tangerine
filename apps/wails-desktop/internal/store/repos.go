@@ -30,13 +30,13 @@ type Listed struct {
 	StarredAt *time.Time
 }
 
-// StartRun begins (or restarts) a crawl of viewer's relation as runID.
-func (s *Store) StartRun(ctx context.Context, viewer string, rel Relation, runID string) error {
+// StartIngestRun begins (or restarts) a crawl of viewer's relation as runID.
+func (s *Store) StartIngestRun(ctx context.Context, viewer string, rel Relation, runID string) error {
 	// Named placeholders ({:name}) are bound as parameters by dbx. An upsert
 	// can't be expressed with dbx.Insert, so that one statement keeps its SQL
 	// text — but reads far better than a row of anonymous "?" arguments.
 	_, err := s.builder(ctx).NewQuery(`
-		INSERT INTO sync_state (viewer, relation, run_id, page, seen, started_at, finished_at, error)
+		INSERT INTO ingest_progress (viewer, relation, run_id, page, seen, started_at, finished_at, error)
 		VALUES ({:viewer}, {:relation}, {:run_id}, 0, 0, {:started_at}, NULL, NULL)
 		ON CONFLICT(viewer, relation) DO UPDATE SET
 			run_id = excluded.run_id, page = 0, seen = 0,
@@ -49,13 +49,13 @@ func (s *Store) StartRun(ctx context.Context, viewer string, rel Relation, runID
 	return err
 }
 
-// CurrentRun is the crawl in progress for viewer's relation ("" if none).
-func (s *Store) CurrentRun(ctx context.Context, viewer string, rel Relation) (string, error) {
+// CurrentIngestRun is the crawl in progress for viewer's relation ("" if none).
+func (s *Store) CurrentIngestRun(ctx context.Context, viewer string, rel Relation) (string, error) {
 	var runID string
 	var finished sql.NullString
 	// HashExp ANDs its keys into a WHERE clause: dbx quotes the columns and
 	// binds every value, so nothing is spliced into the SQL text.
-	err := s.builder(ctx).Select("run_id", "finished_at").From("sync_state").
+	err := s.builder(ctx).Select("run_id", "finished_at").From("ingest_progress").
 		Where(dbx.HashExp{"viewer": viewer, "relation": string(rel)}).
 		Row(&runID, &finished)
 	if errors.Is(err, sql.ErrNoRows) || finished.Valid {
@@ -64,17 +64,68 @@ func (s *Store) CurrentRun(ctx context.Context, viewer string, rel Relation) (st
 	return runID, err
 }
 
-// SavePage stores one list page of runID in a transaction: upserts the repos
+// SaveIngestPage stores one list page of runID in a transaction: upserts the repos
 // and links, and records the page. It returns the ids whose README should be
 // (re)fetched: never fetched, or pushed to since.
-func (s *Store) SavePage(ctx context.Context, viewer string, rel Relation, runID string, page int, items []Listed) ([]int64, error) {
+func (s *Store) SaveIngestPage(ctx context.Context, viewer string, rel Relation, runID string, page int, items []Listed) ([]int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	syncedAt := now()
+	stale, err := saveListed(tx, now(), viewer, rel, runID, items)
+	if err != nil {
+		return nil, err
+	}
+	// An Expression used as a Params value stays SQL (a database increment)
+	// instead of becoming a bound literal.
+	_, err = tx.Update("ingest_progress", dbx.Params{
+		"page": page,
+		"seen": dbx.NewExp("seen + {:count}", dbx.Params{"count": len(items)}),
+	}, dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
+	if err != nil {
+		return nil, err
+	}
+	return stale, tx.Commit()
+}
+
+// SaveLatestRepos upserts a page of a "latest" refresh. Unlike SaveIngestPage
+// it never touches ingest_progress and never prunes: a partial refresh must
+// not delete links it did not see. refreshID groups the jobs of one refresh.
+func (s *Store) SaveLatestRepos(ctx context.Context, viewer string, rel Relation, refreshID string, items []Listed) ([]int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stale, err := saveListed(tx, now(), viewer, rel, refreshID, items)
+	if err != nil {
+		return nil, err
+	}
+	return stale, tx.Commit()
+}
+
+// LastFinishedIngest is when viewer's relation last completed a full crawl
+// (zero if none): data older than this can be trusted to be unchanged.
+func (s *Store) LastFinishedIngest(ctx context.Context, viewer string, rel Relation) (time.Time, error) {
+	var finished sql.NullString
+	err := s.builder(ctx).Select("finished_at").From("ingest_progress").
+		Where(dbx.HashExp{"viewer": viewer, "relation": string(rel)}).
+		Row(&finished)
+	if errors.Is(err, sql.ErrNoRows) || !finished.Valid {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339, finished.String)
+}
+
+// saveListed upserts one page's repos and links inside tx and returns the ids
+// whose README should be (re)fetched: never fetched, or pushed to since.
+func saveListed(tx *dbx.Tx, syncedAt, viewer string, rel Relation, runID string, items []Listed) ([]int64, error) {
 	var stale []int64
 	for _, item := range items {
 		r := item.Repo
@@ -154,21 +205,12 @@ func (s *Store) SavePage(ctx context.Context, viewer string, rel Relation, runID
 			stale = append(stale, r.ID)
 		}
 	}
-	// An Expression used as a Params value stays SQL (a database increment)
-	// instead of becoming a bound literal.
-	_, err = tx.Update("sync_state", dbx.Params{
-		"page": page,
-		"seen": dbx.NewExp("seen + {:count}", dbx.Params{"count": len(items)}),
-	}, dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
-	if err != nil {
-		return nil, err
-	}
-	return stale, tx.Commit()
+	return stale, nil
 }
 
-// FinishRun ends runID: drops the links it did not see (unstarred, deleted or
+// FinishIngestRun ends runID: drops the links it did not see (unstarred, deleted or
 // transferred repos), then repos no one links to and their embeddings.
-func (s *Store) FinishRun(ctx context.Context, viewer string, rel Relation, runID string) (removed int64, err error) {
+func (s *Store) FinishIngestRun(ctx context.Context, viewer string, rel Relation, runID string) (removed int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -192,7 +234,7 @@ func (s *Store) FinishRun(ctx context.Context, viewer string, rel Relation, runI
 	if _, err := tx.Delete("repos", dbx.NewExp("id IN ("+unlinked+")")).Execute(); err != nil {
 		return 0, err
 	}
-	_, err = tx.Update("sync_state", dbx.Params{"finished_at": now()},
+	_, err = tx.Update("ingest_progress", dbx.Params{"finished_at": now()},
 		dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
 	if err != nil {
 		return 0, err
@@ -200,18 +242,18 @@ func (s *Store) FinishRun(ctx context.Context, viewer string, rel Relation, runI
 	return removed, tx.Commit()
 }
 
-// FailRun records why runID stopped. The run stays open so Start can resume
+// FailIngestRun records why runID stopped. The run stays open so Start can resume
 // it; nothing is pruned.
-func (s *Store) FailRun(ctx context.Context, viewer string, rel Relation, runID string, cause error) error {
-	_, err := s.builder(ctx).Update("sync_state", dbx.Params{"error": cause.Error()},
+func (s *Store) FailIngestRun(ctx context.Context, viewer string, rel Relation, runID string, cause error) error {
+	_, err := s.builder(ctx).Update("ingest_progress", dbx.Params{"error": cause.Error()},
 		dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
 	return err
 }
 
-// ResumePage is the next page to fetch for runID (last stored + 1).
-func (s *Store) ResumePage(ctx context.Context, viewer string, rel Relation, runID string) (int, error) {
+// ResumeIngestPage is the next page to fetch for runID (last stored + 1).
+func (s *Store) ResumeIngestPage(ctx context.Context, viewer string, rel Relation, runID string) (int, error) {
 	var page int
-	err := s.builder(ctx).Select("page").From("sync_state").
+	err := s.builder(ctx).Select("page").From("ingest_progress").
 		Where(dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).
 		Row(&page)
 	return page + 1, err
@@ -359,8 +401,8 @@ func (s *Store) ReposWithoutEmbedding(ctx context.Context, model string) ([]int6
 	return ids, err
 }
 
-// RunState is one crawl's progress.
-type RunState struct {
+// IngestRunState is one crawl's progress.
+type IngestRunState struct {
 	Relation   Relation `json:"relation"`
 	RunID      string   `json:"runId"`
 	Page       int      `json:"page"`
@@ -370,8 +412,8 @@ type RunState struct {
 	Error      *string  `json:"error"`
 }
 
-// Counts is how much of viewer's library is stored.
-type Counts struct {
+// RepoCounts is how much of viewer's library is stored.
+type RepoCounts struct {
 	Owned    int `json:"owned"`
 	Starred  int `json:"starred"`
 	Repos    int `json:"repos"`
@@ -380,7 +422,7 @@ type Counts struct {
 }
 
 // Runs returns viewer's crawl states.
-func (s *Store) Runs(ctx context.Context, viewer string) ([]RunState, error) {
+func (s *Store) IngestRuns(ctx context.Context, viewer string) ([]IngestRunState, error) {
 	type runRow struct {
 		Relation   string         `db:"relation"`
 		RunID      string         `db:"run_id"`
@@ -392,14 +434,14 @@ func (s *Store) Runs(ctx context.Context, viewer string) ([]RunState, error) {
 	}
 	var scanned []runRow
 	err := s.builder(ctx).Select("relation", "run_id", "page", "seen", "started_at", "finished_at", "error").
-		From("sync_state").Where(dbx.HashExp{"viewer": viewer}).
+		From("ingest_progress").Where(dbx.HashExp{"viewer": viewer}).
 		OrderBy("relation").All(&scanned)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]RunState, 0, len(scanned))
+	out := make([]IngestRunState, 0, len(scanned))
 	for _, row := range scanned {
-		state := RunState{
+		state := IngestRunState{
 			Relation:  Relation(row.Relation),
 			RunID:     row.RunID,
 			Page:      row.Page,
@@ -417,10 +459,10 @@ func (s *Store) Runs(ctx context.Context, viewer string) ([]RunState, error) {
 	return out, nil
 }
 
-// Counts tallies viewer's library; embedded counts model's vectors. Each
+// RepoCounts tallies viewer's library; embedded counts model's vectors. Each
 // column is a correlated subquery, aliased so dbx can scan it by name.
-func (s *Store) Counts(ctx context.Context, viewer, model string) (Counts, error) {
-	var c Counts
+func (s *Store) RepoCounts(ctx context.Context, viewer, model string) (RepoCounts, error) {
+	var c RepoCounts
 	err := s.builder(ctx).Select(
 		`(SELECT count(*) FROM repo_links WHERE viewer={:viewer} AND relation='owner') AS owned`,
 		`(SELECT count(*) FROM repo_links WHERE viewer={:viewer} AND relation='star') AS starred`,

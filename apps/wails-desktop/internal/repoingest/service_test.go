@@ -1,4 +1,4 @@
-package reposync
+package repoingest
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -23,9 +24,19 @@ import (
 type fakeGitHub struct {
 	mu          sync.Mutex
 	stars       []int64 // repo ids, oldest first
+	starBase    time.Time
 	owned       []int64
 	readmeCalls int
 	limitOnce   bool // answer the next starred page 2 with a 429
+}
+
+// starredAt is star i's timestamp: one hour apart from starBase, oldest first.
+func (f *fakeGitHub) starredAt(i int) time.Time {
+	base := f.starBase
+	if base.IsZero() {
+		base = time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return base.Add(time.Duration(i) * time.Hour)
 }
 
 func repoJSON(id int64) map[string]any {
@@ -67,9 +78,14 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
+		ids := append([]int64{}, f.stars...)
+		if r.URL.Query().Get("direction") == "desc" {
+			slices.Reverse(ids) // newest first, like the real API
+		}
 		var out []map[string]any
-		for _, id := range pageOf(f.stars) {
-			out = append(out, map[string]any{"starred_at": "2024-02-01T00:00:00Z", "repo": repoJSON(id)})
+		for _, id := range pageOf(ids) {
+			i := slices.Index(f.stars, id)
+			out = append(out, map[string]any{"starred_at": f.starredAt(i).Format(time.RFC3339), "repo": repoJSON(id)})
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	default: // /repos/o/rN/readme
@@ -114,7 +130,7 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 	q := &queue{keys: map[string]bool{}}
 	embedder := &fakeEmbedder{}
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := NewRepoSyncService(RepoSyncDeps{
+	svc := NewRepoIngestService(RepoIngestDeps{
 		Store: db,
 		GitHub: github.New(func(context.Context) (string, error) { return "tok", nil },
 			github.Options{BaseURL: srv.URL, Log: discard}),
@@ -151,15 +167,15 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 		return ran
 	}
 
-	if err := svc.Start(); err != nil {
+	if err := svc.StartIngest(); err != nil {
 		t.Fatal(err)
 	}
 	ran := drain()
-	counts, err := db.Counts(ctx, "u1", "fake")
+	counts, err := db.RepoCounts(ctx, "u1", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := store.Counts{Owned: 2, Starred: 250, Repos: 251, Enriched: 251, Embedded: 251}
+	want := store.RepoCounts{Owned: 2, Starred: 250, Repos: 251, Enriched: 251, Embedded: 251}
 	if counts != want {
 		t.Fatalf("counts = %+v, want %+v", counts, want)
 	}
@@ -190,12 +206,12 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 	readmesBefore := gh.readmeCalls
 	gh.mu.Unlock()
 	time.Sleep(2 * time.Millisecond) // new run id
-	if err := svc.Start(); err != nil {
+	if err := svc.StartIngest(); err != nil {
 		t.Fatal(err)
 	}
 	ran = drain()
-	counts, _ = db.Counts(ctx, "u1", "fake")
-	want = store.Counts{Owned: 2, Starred: 249, Repos: 250, Enriched: 250, Embedded: 250}
+	counts, _ = db.RepoCounts(ctx, "u1", "fake")
+	want = store.RepoCounts{Owned: 2, Starred: 249, Repos: 250, Enriched: 250, Embedded: 250}
 	if counts != want {
 		t.Fatalf("after unstar counts = %+v, want %+v", counts, want)
 	}
@@ -214,13 +230,13 @@ func TestStubEmbedderSkipsWithoutFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.StartRun(ctx, "u1", store.Star, "r1"); err != nil {
+	if err := db.StartIngestRun(ctx, "u1", store.Star, "r1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SavePage(ctx, "u1", store.Star, "r1", 1, []store.Listed{{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}}}); err != nil {
+	if _, err := db.SaveIngestPage(ctx, "u1", store.Star, "r1", 1, []store.Listed{{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	svc := NewRepoSyncService(RepoSyncDeps{Store: db, Viewer: func() string { return "u1" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	svc := NewRepoIngestService(RepoIngestDeps{Store: db, Viewer: func() string { return "u1" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err := svc.handleRepoEmbedding(ctx, worker.QueuedJob{Kind: KindEmbed, Payload: json.RawMessage(`{"repoId":1}`)}); err != nil {
 		t.Fatalf("stub embed should skip, got %v", err)
 	}
@@ -228,3 +244,137 @@ func TestStubEmbedderSkipsWithoutFailing(t *testing.T) {
 		t.Fatalf("want repo 1 still waiting for an embedding, got %v", ids)
 	}
 }
+
+// At launch: a recent full crawl gets a cheap latest refresh; a week-old one
+// gets a full crawl (the only one that prunes).
+func TestStartIngestAtLaunch(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var kinds []string
+	svc := NewRepoIngestService(RepoIngestDeps{
+		Store: db,
+		Enqueue: func(_ context.Context, kind string, _ any, _ ...worker.Option) error {
+			kinds = append(kinds, kind)
+			return nil
+		},
+		Viewer: func() string { return "u1" },
+		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	finish := func(rel store.Relation) {
+		run := string(rel)
+		if err := db.StartIngestRun(ctx, "u1", rel, run); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.FinishIngestRun(ctx, "u1", rel, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish(store.Owner)
+	finish(store.Star)
+
+	StartIngestAtLaunch(svc)
+	if len(kinds) != 2 || kinds[0] != KindLatest || kinds[1] != KindLatest {
+		t.Fatalf("fresh launch queued %v, want two %s jobs", kinds, KindLatest)
+	}
+
+	kinds = nil
+	old := time.Now().Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	if _, err := db.DB().ExecContext(ctx,
+		`UPDATE ingest_progress SET finished_at = ? WHERE viewer = ?`, old, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	StartIngestAtLaunch(svc)
+	if len(kinds) != 2 || kinds[0] != KindList || kinds[1] != KindList {
+		t.Fatalf("week-old launch queued %v, want two %s jobs", kinds, KindList)
+	}
+}
+
+// A latest refresh picks up a new star, stops at stars older than the last
+// full crawl, and does not re-enqueue unchanged repos.
+func TestLatestRefreshIsIncremental(t *testing.T) {
+	ctx := context.Background()
+	base := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
+	gh := &fakeGitHub{stars: []int64{1}, owned: []int64{9}, starBase: base}
+	srv := httptest.NewServer(gh)
+	defer srv.Close()
+
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// The repo we already know, from a finished full crawl.
+	if err := db.StartIngestRun(ctx, "u1", store.Star, "full1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveIngestPage(ctx, "u1", store.Star, "full1", 1, []store.Listed{
+		{Repo: github.Repo{ID: 1, FullName: "o/r1", Owner: github.Owner{Login: "o"}, PushedAt: ptrTime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.FinishIngestRun(ctx, "u1", store.Star, "full1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.StartIngestRun(ctx, "u1", store.Owner, "full2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.FinishIngestRun(ctx, "u1", store.Owner, "full2"); err != nil {
+		t.Fatal(err)
+	}
+	// Pretend the crawl finished between the two stars (star 1 at base, star 2 at base+1h).
+	since := base.Add(30 * time.Minute).UTC().Format(time.RFC3339)
+	if _, err := db.DB().ExecContext(ctx,
+		`UPDATE ingest_progress SET finished_at = ? WHERE viewer = ?`, since, "u1"); err != nil {
+		t.Fatal(err)
+	}
+
+	gh.stars = append(gh.stars, 2) // a new star, one hour after the old one
+	var jobs []worker.QueuedJob
+	svc := NewRepoIngestService(RepoIngestDeps{
+		Store: db,
+		GitHub: github.New(func(context.Context) (string, error) { return "tok", nil },
+			github.Options{BaseURL: srv.URL, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}),
+		Embedder: &fakeEmbedder{},
+		Enqueue: func(_ context.Context, kind string, payload any, _ ...worker.Option) error {
+			raw, _ := json.Marshal(payload)
+			jobs = append(jobs, worker.QueuedJob{Kind: kind, Payload: raw})
+			return nil
+		},
+		Viewer: func() string { return "u1" },
+		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+
+	job := LatestRefreshJob{Viewer: "u1", Relation: store.Star, Since: since, RefreshID: "2024-02-01", Page: 1}
+	raw, _ := json.Marshal(job)
+	if err := svc.handleLatestRefreshPage(ctx, worker.QueuedJob{Kind: KindLatest, Payload: raw}); err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 1 || jobs[0].Kind != KindEnrich {
+		t.Fatalf("jobs = %v, want one %s for the new star only", kindsOf(jobs), KindEnrich)
+	}
+	var enrich SingleRepoJob
+	if err := json.Unmarshal(jobs[0].Payload, &enrich); err != nil {
+		t.Fatal(err)
+	}
+	if enrich.RepoID != 2 {
+		t.Fatalf("enriched repo %d, want the new star 2", enrich.RepoID)
+	}
+	if repos, _ := db.ListRepos(ctx, "u1", store.Star, 10, 0); len(repos) != 2 {
+		t.Fatalf("stored stars = %d, want 2", len(repos))
+	}
+}
+
+func kindsOf(jobs []worker.QueuedJob) []string {
+	out := make([]string, len(jobs))
+	for i, j := range jobs {
+		out[i] = j.Kind
+	}
+	return out
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }

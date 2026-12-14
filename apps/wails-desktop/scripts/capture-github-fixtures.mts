@@ -1,6 +1,6 @@
 /**
  * Capture real GitHub responses as offline fixtures for the desktop github
- * client / reposync tests. One file per response, verbatim body plus a
+ * client / repoingest tests. One file per response, verbatim body plus a
  * manifest with the response headers the client cares about (Link, ETag,
  * rate-limit). A local httptest server can replay these without GitHub.
  *

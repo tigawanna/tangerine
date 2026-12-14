@@ -7,7 +7,7 @@
 // separate Turso database (package store).
 //
 // Register a JobHandler per Kind with RegisterJobHandler before the service
-// starts, e.g. in main.go (package reposync registers the repo sync's):
+// starts, e.g. in main.go (package repoingest registers the repo ingest's):
 //
 //	jobs := worker.NewJobQueueService(path, logger)
 //	worker.RegisterJobHandler(jobs, "repo.sync", func(ctx context.Context, job worker.QueuedJob) error { ... })
@@ -51,6 +51,7 @@ type JobQueueService struct {
 
 	mu       sync.RWMutex
 	handlers map[string]JobHandler
+	onReady  []func()
 
 	db     *sql.DB
 	q      *queue.Queue
@@ -70,6 +71,15 @@ func RegisterJobHandler(s *JobQueueService, kind string, handler JobHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.handlers[kind] = handler
+}
+
+// OnQueueReady registers fn to run once, right after the queue starts
+// consuming. This lets another service enqueue only after the queue exists.
+// A function, not a method, so Wails does not bind it to the WebView.
+func OnQueueReady(s *JobQueueService, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onReady = append(s.onReady, fn)
 }
 
 // Option tunes Enqueue: Dedup, Delay.
@@ -165,6 +175,12 @@ func (s *JobQueueService) ServiceStartup(ctx context.Context, _ application.Serv
 			s.log.Error("consume stopped", "error", err)
 		}
 	}()
+	s.mu.RLock()
+	ready := append([]func(){}, s.onReady...)
+	s.mu.RUnlock()
+	for _, fn := range ready {
+		fn()
+	}
 	s.log.Info("worker started", "db", s.path)
 	return nil
 }

@@ -5,10 +5,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   type ListedRepo,
   type RepoRelation,
-  type RepoSyncStatus,
+  type IngestStatus,
   useRepoList,
-  useSyncRepos,
-  useSyncStatus,
+  useStartIngest,
+  useRefreshLatest,
+  useIngestStatus,
 } from "@/data-access-layer/github/repos";
 import { Browser } from "@wailsio/runtime";
 import { GitFork, RefreshCw, Star } from "lucide-react";
@@ -17,12 +18,14 @@ import type { ReactNode } from "react";
 /** Shared UI for /repos (owned) and /stars (starred). */
 export function RepoList({ relation, title }: { relation: RepoRelation; title: string }) {
   const repos = useRepoList(relation);
-  const status = useSyncStatus();
-  const sync = useSyncRepos();
+  const status = useIngestStatus();
+  const ingest = useStartIngest();
+  const refresh = useRefreshLatest();
+  const busy = ingest.isPending || refresh.isPending || status.data?.running;
   const description =
     relation === "owner"
-      ? "Your repositories, from the local sync."
-      : "Your starred repositories, from the local sync.";
+      ? "Your repositories, from the local ingest."
+      : "Your starred repositories, from the local ingest.";
 
   return (
     <div className="flex max-w-5xl flex-col gap-5">
@@ -31,26 +34,37 @@ export function RepoList({ relation, title }: { relation: RepoRelation; title: s
           <h1 className="font-serif text-2xl">{title}</h1>
           <p className="text-base-content/60 text-sm">{description}</p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={sync.isPending || status.data?.running}
-          onClick={() => sync.mutate()}
-          data-test="repos-sync"
-        >
-          <RefreshCw
-            className={sync.isPending || status.data?.running ? "size-4 animate-spin" : "size-4"}
-            aria-hidden
-          />
-          Sync
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={() => refresh.mutate()}
+            data-test="repos-refresh"
+          >
+            <RefreshCw className={busy ? "size-4 animate-spin" : "size-4"} aria-hidden />
+            Refresh
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => ingest.mutate()}
+            data-test="repos-ingest"
+            title="Walk every page and prune unstarred or deleted repos"
+          >
+            Full ingest
+          </Button>
+        </div>
       </header>
 
-      <SyncBanner
+      <IngestBanner
         status={status.data}
         error={status.error ? String(status.error) : null}
-        syncError={sync.error ? String(sync.error) : null}
+        ingestError={
+          refresh.error ? String(refresh.error) : ingest.error ? String(ingest.error) : null
+        }
       />
       <Cards
         relation={relation}
@@ -62,26 +76,26 @@ export function RepoList({ relation, title }: { relation: RepoRelation; title: s
   );
 }
 
-function SyncBanner({
+function IngestBanner({
   status,
   error,
-  syncError,
+  ingestError,
 }: {
-  status: RepoSyncStatus | undefined;
+  status: IngestStatus | undefined;
   error: string | null;
-  syncError: string | null;
+  ingestError: string | null;
 }) {
-  if (syncError) {
+  if (ingestError) {
     return (
-      <Banner tone="error" testId="sync-error">
-        Could not start sync: {syncError}
+      <Banner tone="error" testId="ingest-error">
+        Could not start ingest: {ingestError}
       </Banner>
     );
   }
   if (error) {
     return (
-      <Banner tone="error" testId="sync-status-error">
-        Could not load sync status: {error}
+      <Banner tone="error" testId="ingest-status-error">
+        Could not load ingest status: {error}
       </Banner>
     );
   }
@@ -90,7 +104,7 @@ function SyncBanner({
   }
   if (status.rateLimitedUntil) {
     return (
-      <Banner tone="warn" testId="sync-rate-limited">
+      <Banner tone="warn" testId="ingest-rate-limited">
         GitHub rate limit ({status.rateLimitReason || "wait"}) — resuming after{" "}
         {formatDate(status.rateLimitedUntil)}.
       </Banner>
@@ -99,13 +113,13 @@ function SyncBanner({
   if (status.running) {
     const queued = status.queue.waiting + status.queue.delayed + status.queue.running;
     return (
-      <Banner tone="info" testId="sync-running">
-        Syncing repositories… {queued} job{queued === 1 ? "" : "s"} in the queue.
+      <Banner tone="info" testId="ingest-running">
+        Ingesting repositories… {queued} job{queued === 1 ? "" : "s"} in the queue.
       </Banner>
     );
   }
   return (
-    <p className="text-base-content/50 text-xs" data-test="sync-summary">
+    <p className="text-base-content/50 text-xs" data-test="ingest-summary">
       {status.counts.owned} owned · {status.counts.starred} starred · {status.counts.repos} stored
     </p>
   );
@@ -167,7 +181,7 @@ function Cards({
       <Card>
         <CardContent className="flex flex-col items-start gap-3 py-8" data-test="repos-empty">
           <p className="text-base-content/70 text-sm">
-            Nothing stored yet. Run a sync to load your repositories.
+            Nothing stored yet. Run an ingest to load your repositories.
           </p>
         </CardContent>
       </Card>

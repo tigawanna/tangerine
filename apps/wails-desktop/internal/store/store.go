@@ -2,17 +2,17 @@
 // (turso.tech/database/tursogo, pure Go, vectors built in) holding the
 // viewer's repositories and their embeddings.
 //
-// Schema (see migrations/0001_init.sql), sized for ~10k repos per viewer:
+// Schema (see migrations/), sized for ~10k repos per viewer:
 //
 //	repos           one row per GitHub repo (keyed by GitHub's id): facts
-//	                about the repo, its README, and what the sync last saw.
+//	                about the repo, its README, and what ingest last saw.
 //	repo_links      who has what: (viewer, repo, 'owner' | 'star'). A repo
 //	                you own and starred is one repos row with two links.
 //	repo_embeddings vectors, apart from the rows: (repo, model, chunk).
 //	                Re-embedding with another model, or chunking READMEs,
 //	                never rewrites repos; upserting repos never touches
 //	                vectors.
-//	sync_state      per (viewer, relation): the crawl's run and page, so a
+//	ingest_progress per (viewer, relation): the crawl's run and page, so a
 //	                crawl resumes after a restart and prunes only once done.
 //
 // Queries use dbx (github.com/pocketbase/dbx), the same builder as the desktop

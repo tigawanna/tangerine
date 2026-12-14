@@ -12,7 +12,7 @@ import (
 	"github.com/adrg/xdg"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/reposync"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -27,7 +27,7 @@ const appID = "com.tigawanna.tangerine"
 func init() {
 	// Typed event for the generated bindings (frontend/bindings/events).
 	application.RegisterEvent[auth.SessionInfo](auth.ChangedEvent)
-	application.RegisterEvent[reposync.SyncProgress](reposync.SyncProgressEvent)
+	application.RegisterEvent[repoingest.IngestProgress](repoingest.IngestProgressEvent)
 }
 
 func main() {
@@ -43,7 +43,7 @@ func main() {
 	dataDir := filepath.Join(xdg.DataHome, "Tangerine")
 	jobs := worker.NewJobQueueService(filepath.Join(dataDir, "jobs.db"), logger)
 
-	// Repo sync: crawls owned + starred repos into the Turso store
+	// Repo ingest: crawls owned + starred repos into the Turso store
 	// (tangerine.db), fetches READMEs, embeds (stub embedder for now).
 	// Set TANGERINE_GITHUB_BASE_URL to replay captured responses from the
 	// internal/github/testserver mock instead of hitting GitHub.
@@ -55,10 +55,10 @@ func main() {
 		return authService.GithubAccessToken()
 	}, ghOpts)
 
-	repos := reposync.NewRepoSyncService(reposync.RepoSyncDeps{
+	repos := repoingest.NewRepoIngestService(repoingest.RepoIngestDeps{
 		StorePath: filepath.Join(dataDir, "tangerine.db"),
 		GitHub:    gh,
-		Embedder:  reposync.StubEmbedder{},
+		Embedder:  repoingest.StubEmbedder{},
 		Enqueue: func(ctx context.Context, kind string, payload any, opts ...worker.Option) error {
 			return worker.Enqueue(ctx, jobs, kind, payload, opts...)
 		},
@@ -71,7 +71,10 @@ func main() {
 		},
 		Log: logger,
 	})
-	reposync.RegisterRepoSyncJobs(repos, jobs)
+	repoingest.RegisterIngestJobs(repos, jobs)
+	// Once the queue is consuming: a full crawl if the last one is over a week
+	// old (or unfinished), otherwise a once-a-day refresh of the latest changes.
+	worker.OnQueueReady(jobs, func() { go repoingest.StartIngestAtLaunch(repos) })
 
 	app := application.New(application.Options{
 		Name:        "Tangerine",

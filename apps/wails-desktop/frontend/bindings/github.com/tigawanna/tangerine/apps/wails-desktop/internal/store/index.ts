@@ -6,7 +6,7 @@ export {
 } from "./models.js";
 
 export type {
-    Counts,
+    IngestRunState,
     ListedRepo,
-    RunState
+    RepoCounts
 } from "./models.js";

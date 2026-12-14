@@ -1,5 +1,5 @@
 // Package testserver replays captured GitHub responses over HTTP so the
-// github client and reposync can be tested without touching the network.
+// github client and repoingest can be tested without touching the network.
 //
 // The capture in internal/github/testdata/capture is produced by
 // apps/wails-desktop/scripts/capture-github-fixtures.mts. Point the client at

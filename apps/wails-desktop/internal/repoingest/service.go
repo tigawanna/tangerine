@@ -11,7 +11,7 @@
 //
 // GitHub rate limits are handled in package github: short waits sleep in
 // the job, long ones give the job back with worker.RetryIn.
-package reposync
+package repoingest
 
 import (
 	"context"
@@ -32,16 +32,22 @@ import (
 
 // Job kinds.
 const (
-	KindList   = "repos.list"
-	KindEnrich = "repos.enrich"
-	KindEmbed  = "repos.embed"
+	KindList   = "ingest.list"
+	KindLatest = "ingest.latest"
+	KindEnrich = "ingest.enrich"
+	KindEmbed  = "ingest.embed"
 )
 
-// SyncProgressEvent fires (throttled) as a sync makes progress; call Status.
-const SyncProgressEvent = "repos:sync"
+// FullIngestMaxAge is how stale the last full crawl may get before a launch
+// runs another one. Between full crawls, launches do a cheap "latest" refresh.
+// Only a full crawl prunes repos that were unstarred or deleted.
+const FullIngestMaxAge = 7 * 24 * time.Hour
 
-// SyncProgress is SyncProgressEvent's payload.
-type SyncProgress struct {
+// IngestProgressEvent fires (throttled) as an ingest makes progress; call Status.
+const IngestProgressEvent = "repos:ingest"
+
+// IngestProgress is IngestProgressEvent's payload.
+type IngestProgress struct {
 	Reason string `json:"reason"`
 }
 
@@ -51,8 +57,8 @@ type ViewerIDSource func() string
 // JobEnqueuer publishes a job (worker.Enqueue bound to a worker.JobQueueService).
 type JobEnqueuer func(ctx context.Context, kind string, payload any, opts ...worker.Option) error
 
-// RepoSyncDeps are what the service runs on.
-type RepoSyncDeps struct {
+// RepoIngestDeps are what the service runs on.
+type RepoIngestDeps struct {
 	// StorePath is the database the service opens at startup. Tests pass
 	// an open Store instead.
 	StorePath string
@@ -63,13 +69,13 @@ type RepoSyncDeps struct {
 	Stats     func(ctx context.Context) (worker.Stats, error)
 	Viewer    ViewerIDSource
 	Log       *slog.Logger
-	// Emit sends SyncProgressEvent; nil until the app starts.
-	EmitProgress func(SyncProgress)
+	// Emit sends IngestProgressEvent; nil until the app starts.
+	EmitProgress func(IngestProgress)
 }
 
-// RepoSyncService is bound to the WebView: Start, Status, List, EmbedMissing.
-type RepoSyncService struct {
-	d  RepoSyncDeps
+// RepoIngestService is bound to the WebView: Start, Status, List, EmbedMissing.
+type RepoIngestService struct {
+	d  RepoIngestDeps
 	db atomic.Pointer[store.Store]
 
 	mu       sync.Mutex
@@ -77,9 +83,9 @@ type RepoSyncService struct {
 	pending  bool
 }
 
-// NewRepoSyncService makes the service. Register its jobs with
-// RegisterRepoSyncJobs before the worker starts.
-func NewRepoSyncService(d RepoSyncDeps) *RepoSyncService {
+// NewRepoIngestService makes the service. Register its jobs with
+// RegisterIngestJobs before the worker starts.
+func NewRepoIngestService(d RepoIngestDeps) *RepoIngestService {
 	if d.Embedder == nil {
 		d.Embedder = StubEmbedder{}
 	}
@@ -87,27 +93,28 @@ func NewRepoSyncService(d RepoSyncDeps) *RepoSyncService {
 		d.Log = slog.Default()
 	}
 	d.Log = d.Log.With("component", "reposync")
-	s := &RepoSyncService{d: d}
+	s := &RepoIngestService{d: d}
 	if d.Store != nil {
 		s.db.Store(d.Store)
 	}
 	return s
 }
 
-// RegisterRepoSyncJobs adds the sync's job handlers to the queue service. A
+// RegisterIngestJobs adds the sync's job handlers to the queue service. A
 // function, so Wails does not try to bind it to the WebView.
-func RegisterRepoSyncJobs(s *RepoSyncService, w *worker.JobQueueService) {
+func RegisterIngestJobs(s *RepoIngestService, w *worker.JobQueueService) {
 	worker.RegisterJobHandler(w, KindList, s.handleCrawlPage)
+	worker.RegisterJobHandler(w, KindLatest, s.handleLatestRefreshPage)
 	worker.RegisterJobHandler(w, KindEnrich, s.handleReadmeEnrichment)
 	worker.RegisterJobHandler(w, KindEmbed, s.handleRepoEmbedding)
 }
 
 // ServiceStartup opens the database and wires the event emitter. List this
 // service before the worker so the store opens first and closes last.
-func (s *RepoSyncService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+func (s *RepoIngestService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	if s.d.EmitProgress == nil {
 		app := application.Get()
-		s.d.EmitProgress = func(c SyncProgress) { app.Event.Emit(SyncProgressEvent, c) }
+		s.d.EmitProgress = func(c IngestProgress) { app.Event.Emit(IngestProgressEvent, c) }
 	}
 	if s.db.Load() != nil || s.d.StorePath == "" {
 		return nil
@@ -122,7 +129,7 @@ func (s *RepoSyncService) ServiceStartup(ctx context.Context, _ application.Serv
 }
 
 // ServiceShutdown closes the database.
-func (s *RepoSyncService) ServiceShutdown() error {
+func (s *RepoIngestService) ServiceShutdown() error {
 	if db := s.db.Swap(nil); db != nil && s.d.StorePath != "" {
 		return db.Close()
 	}
@@ -132,14 +139,14 @@ func (s *RepoSyncService) ServiceShutdown() error {
 var (
 	// ErrSignedOut: there is no viewer to sync for.
 	ErrSignedOut = errors.New("sign in to sync repositories")
-	errNoStore   = errors.New("reposync: database not open yet")
+	errNoStore   = errors.New("repoingest: database not open yet")
 )
 
-// Start crawls the viewer's own and starred repos. A crawl that is still
+// StartIngest crawls the viewer's own and starred repos. A crawl that is still
 // open (running, or stopped by a restart or error) resumes from its last
 // page; a finished one starts over, refreshing everything. Calling it twice
 // is harmless: page jobs are deduplicated.
-func (s *RepoSyncService) Start() error {
+func (s *RepoIngestService) StartIngest() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	viewer := s.d.Viewer()
@@ -154,36 +161,117 @@ func (s *RepoSyncService) Start() error {
 	// README job (its dedup key carries the run id).
 	newRun := strconv.FormatInt(time.Now().UnixMilli(), 36)
 	for _, rel := range []store.Relation{store.Owner, store.Star} {
-		runID, err := db.CurrentRun(ctx, viewer, rel)
+		runID, err := db.CurrentIngestRun(ctx, viewer, rel)
 		if err != nil {
 			return err
 		}
 		page := 1
 		if runID == "" {
 			runID = newRun
-			if err := db.StartRun(ctx, viewer, rel, runID); err != nil {
+			if err := db.StartIngestRun(ctx, viewer, rel, runID); err != nil {
 				return err
 			}
-		} else if page, err = db.ResumePage(ctx, viewer, rel, runID); err != nil {
+		} else if page, err = db.ResumeIngestPage(ctx, viewer, rel, runID); err != nil {
 			return err
 		}
 		job := CrawlPageJob{Viewer: viewer, Relation: rel, RunID: runID, Page: page}
 		if err := s.d.Enqueue(ctx, KindList, job, worker.Dedup(job.dedupKey())); err != nil {
 			return err
 		}
-		s.d.Log.Info("sync queued", "relation", rel, "run", runID, "page", page)
+		s.d.Log.Info("ingest queued", "relation", rel, "run", runID, "page", page)
 	}
 	s.emitProgress("started", true)
 	return nil
 }
 
-// RepoSyncStatus is the sync's state for the UI.
-type RepoSyncStatus struct {
-	SignedIn bool             `json:"signedIn"`
-	Running  bool             `json:"running"`
-	Runs     []store.RunState `json:"runs"`
-	Counts   store.Counts     `json:"counts"`
-	Queue    worker.Stats     `json:"queue"`
+// StartLatestRefresh refreshes only what changed since the last full crawl:
+// owned repos via GitHub's `since` filter, stars by walking the newest pages
+// until they are older than that crawl. It never prunes. force ignores the
+// once-a-day dedup, for the UI's "refresh now" button.
+//
+// A bound method: exported so the WebView can call it.
+func (s *RepoIngestService) StartLatestRefresh(force bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return errNoStore
+	}
+	// One refresh id per day (dedup keeps it to one run), or a unique one when
+	// forced so the button always fetches.
+	refreshID := time.Now().UTC().Format("2006-01-02")
+	if force {
+		refreshID = strconv.FormatInt(time.Now().UnixMilli(), 36)
+	}
+	for _, rel := range []store.Relation{store.Owner, store.Star} {
+		since, err := db.LastFinishedIngest(ctx, viewer, rel)
+		if err != nil {
+			return err
+		}
+		if since.IsZero() {
+			return s.StartIngest() // nothing to diff against: do the full crawl
+		}
+		job := LatestRefreshJob{Viewer: viewer, Relation: rel, Since: since.UTC().Format(time.RFC3339), RefreshID: refreshID}
+		if err := s.d.Enqueue(ctx, KindLatest, job, worker.Dedup(job.dedupKey())); err != nil {
+			return err
+		}
+	}
+	s.emitProgress("latest", true)
+	return nil
+}
+
+// StartIngestAtLaunch runs at startup: a full crawl when the viewer has never
+// ingested or the last one is over a week old, otherwise the once-a-day
+// "latest" refresh. A package function, so Wails does not bind it.
+//
+// Call it in a goroutine: the session is restored asynchronously at startup,
+// so this waits briefly for it before deciding.
+func StartIngestAtLaunch(s *RepoIngestService) {
+	deadline := time.Now().Add(10 * time.Second)
+	for s.d.Viewer() == "" && time.Now().Before(deadline) {
+		time.Sleep(250 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	viewer := s.d.Viewer()
+	db := s.db.Load()
+	if viewer == "" || db == nil {
+		return // signed out, or the store has not opened yet
+	}
+	fullCrawl := false
+	for _, rel := range []store.Relation{store.Owner, store.Star} {
+		finished, err := db.LastFinishedIngest(ctx, viewer, rel)
+		if err != nil {
+			s.d.Log.Warn("ingest due check failed", "relation", rel, "error", err)
+			return
+		}
+		if finished.IsZero() || time.Since(finished) >= FullIngestMaxAge {
+			fullCrawl = true
+			break
+		}
+	}
+	var err error
+	if fullCrawl {
+		err = s.StartIngest()
+	} else {
+		err = s.StartLatestRefresh(false)
+	}
+	if err != nil {
+		s.d.Log.Warn("automatic ingest could not start", "error", err)
+	}
+}
+
+// IngestStatus is the ingest's state for the UI.
+type IngestStatus struct {
+	SignedIn   bool                   `json:"signedIn"`
+	Running    bool                   `json:"running"`
+	Runs       []store.IngestRunState `json:"runs"`
+	RepoCounts store.RepoCounts       `json:"counts"`
+	Queue      worker.Stats           `json:"queue"`
 	// RateLimitedUntil is set while GitHub asked us to wait (RFC 3339).
 	RateLimitedUntil *string `json:"rateLimitedUntil"`
 	RateLimitReason  string  `json:"rateLimitReason"`
@@ -191,10 +279,10 @@ type RepoSyncStatus struct {
 }
 
 // Status reports crawl progress, stored counts and the job backlog.
-func (s *RepoSyncService) Status() (RepoSyncStatus, error) {
+func (s *RepoIngestService) Status() (IngestStatus, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out := RepoSyncStatus{EmbeddingModel: s.d.Embedder.Model()}
+	out := IngestStatus{EmbeddingModel: s.d.Embedder.Model()}
 	if until, reason := s.d.GitHub.BlockedUntil(); !until.IsZero() {
 		formatted := until.UTC().Format(time.RFC3339)
 		out.RateLimitedUntil, out.RateLimitReason = &formatted, reason
@@ -211,10 +299,10 @@ func (s *RepoSyncService) Status() (RepoSyncStatus, error) {
 	}
 	out.SignedIn = true
 	var err error
-	if out.Runs, err = db.Runs(ctx, viewer); err != nil {
+	if out.Runs, err = db.IngestRuns(ctx, viewer); err != nil {
 		return out, err
 	}
-	if out.Counts, err = db.Counts(ctx, viewer, s.d.Embedder.Model()); err != nil {
+	if out.RepoCounts, err = db.RepoCounts(ctx, viewer, s.d.Embedder.Model()); err != nil {
 		return out, err
 	}
 	for _, run := range out.Runs {
@@ -231,7 +319,7 @@ func (s *RepoSyncService) Status() (RepoSyncStatus, error) {
 // List returns the signed-in viewer's stored repos for a relation ("owner" or
 // "star"). This is a local store read, not a GitHub call, so the WebView can
 // refresh it as often as it likes.
-func (s *RepoSyncService) List(relation string, limit int) ([]store.ListedRepo, error) {
+func (s *RepoIngestService) List(relation string, limit int) ([]store.ListedRepo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	viewer := s.d.Viewer()
@@ -244,14 +332,14 @@ func (s *RepoSyncService) List(relation string, limit int) ([]store.ListedRepo, 
 	}
 	rel := store.Relation(relation)
 	if rel != store.Owner && rel != store.Star {
-		return nil, fmt.Errorf("reposync: unknown relation %q", relation)
+		return nil, fmt.Errorf("repoingest: unknown relation %q", relation)
 	}
 	return db.ListRepos(ctx, viewer, rel, limit, 0)
 }
 
 // EmbedMissing queues an embed job for every stored repo without a vector
 // from the current model: run it once a real Embedder is in place.
-func (s *RepoSyncService) EmbedMissing() (int, error) {
+func (s *RepoIngestService) EmbedMissing() (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	db := s.db.Load()
@@ -291,7 +379,106 @@ type SingleRepoJob struct {
 	RepoID int64  `json:"repoId"`
 }
 
-func (s *RepoSyncService) handleCrawlPage(ctx context.Context, job worker.QueuedJob) error {
+// LatestRefreshJob is one page of a "latest" refresh: the newest changes of a
+// relation since a full crawl finished. It never prunes.
+type LatestRefreshJob struct {
+	Viewer    string         `json:"viewer"`
+	Relation  store.Relation `json:"relation"`
+	Since     string         `json:"since"` // RFC3339, when the last full crawl finished
+	RefreshID string         `json:"refreshId"`
+	Page      int            `json:"page"`
+}
+
+func (j LatestRefreshJob) dedupKey() string {
+	return fmt.Sprintf("%s:%s:%s:%s:%d", KindLatest, j.Viewer, j.Relation, j.RefreshID, j.Page)
+}
+
+// maxLatestPages bounds a refresh if GitHub keeps returning full pages.
+const maxLatestPages = 20
+
+// handleLatestRefreshPage stores one page of newest changes and queues the
+// next page while there is one. The normal enrich/embed handlers then skip
+// anything whose text did not change.
+func (s *RepoIngestService) handleLatestRefreshPage(ctx context.Context, job worker.QueuedJob) error {
+	var j LatestRefreshJob
+	if err := json.Unmarshal(job.Payload, &j); err != nil {
+		return nil // malformed: drop
+	}
+	db := s.db.Load()
+	if db == nil {
+		return worker.RetryIn(5 * time.Second)
+	}
+	if s.d.Viewer() != j.Viewer {
+		return nil // another account signed in
+	}
+	since, err := time.Parse(time.RFC3339, j.Since)
+	if err != nil {
+		return nil // malformed: drop
+	}
+	if j.Page < 1 {
+		j.Page = 1
+	}
+
+	items, hasNext, err := s.fetchLatestPage(ctx, j, since)
+	if err != nil {
+		if wait, ok := rateLimitWait(err); ok {
+			return worker.RetryIn(wait)
+		}
+		return err
+	}
+	stale, err := db.SaveLatestRepos(ctx, j.Viewer, j.Relation, j.RefreshID, items)
+	if err != nil {
+		return err
+	}
+	for _, id := range stale {
+		key := fmt.Sprintf("%s:%s:%d", KindEnrich, j.RefreshID, id)
+		if err := s.d.Enqueue(ctx, KindEnrich, SingleRepoJob{RunID: j.RefreshID, RepoID: id}, worker.Dedup(key)); err != nil {
+			return err
+		}
+	}
+	if hasNext && j.Page < maxLatestPages {
+		j.Page++
+		if err := s.d.Enqueue(ctx, KindLatest, j, worker.Dedup(j.dedupKey())); err != nil {
+			return err
+		}
+	}
+	s.emitProgress("latest", false)
+	return nil
+}
+
+// fetchLatestPage lists one page of changes: owned repos from GitHub's `since`
+// filter, stars from the newest page inward until they are older than since.
+func (s *RepoIngestService) fetchLatestPage(ctx context.Context, j LatestRefreshJob, since time.Time) ([]store.Listed, bool, error) {
+	switch j.Relation {
+	case store.Owner:
+		page, err := s.d.GitHub.ListOwnedSince(ctx, since, j.Page)
+		if err != nil {
+			return nil, false, err
+		}
+		items := make([]store.Listed, len(page.Items))
+		for i, repo := range page.Items {
+			items[i] = store.Listed{Repo: repo}
+		}
+		return items, page.HasNext, nil
+	case store.Star:
+		page, err := s.d.GitHub.ListStarredLatest(ctx, j.Page)
+		if err != nil {
+			return nil, false, err
+		}
+		var items []store.Listed
+		for _, star := range page.Items {
+			if !star.StarredAt.After(since) {
+				return items, false, nil // reached stars we already had
+			}
+			starredAt := star.StarredAt
+			items = append(items, store.Listed{Repo: star.Repo, StarredAt: &starredAt})
+		}
+		return items, page.HasNext, nil
+	}
+	return nil, false, fmt.Errorf("repoingest: unknown relation %q", j.Relation)
+}
+
+func (s *RepoIngestService) handleCrawlPage(ctx context.Context, job worker.QueuedJob) error {
 	var j CrawlPageJob
 	if err := json.Unmarshal(job.Payload, &j); err != nil {
 		return nil // malformed: drop
@@ -305,7 +492,7 @@ func (s *RepoSyncService) handleCrawlPage(ctx context.Context, job worker.Queued
 		s.d.Log.Info("dropping page of another viewer", "relation", j.Relation, "page", j.Page)
 		return nil
 	}
-	if current, err := db.CurrentRun(ctx, j.Viewer, j.Relation); err != nil {
+	if current, err := db.CurrentIngestRun(ctx, j.Viewer, j.Relation); err != nil {
 		return err
 	} else if current != j.RunID {
 		return nil
@@ -316,12 +503,12 @@ func (s *RepoSyncService) handleCrawlPage(ctx context.Context, job worker.Queued
 		if wait, ok := rateLimitWait(err); ok {
 			return worker.RetryIn(wait)
 		}
-		_ = db.FailRun(ctx, j.Viewer, j.Relation, j.RunID, err)
+		_ = db.FailIngestRun(ctx, j.Viewer, j.Relation, j.RunID, err)
 		s.emitProgress("error", true)
 		return err // the queue retries with backoff
 	}
 
-	stale, err := db.SavePage(ctx, j.Viewer, j.Relation, j.RunID, j.Page, items)
+	stale, err := db.SaveIngestPage(ctx, j.Viewer, j.Relation, j.RunID, j.Page, items)
 	if err != nil {
 		return err
 	}
@@ -342,7 +529,7 @@ func (s *RepoSyncService) handleCrawlPage(ctx context.Context, job worker.Queued
 		s.emitProgress("page", false)
 		return nil
 	}
-	removed, err := db.FinishRun(ctx, j.Viewer, j.Relation, j.RunID)
+	removed, err := db.FinishIngestRun(ctx, j.Viewer, j.Relation, j.RunID)
 	if err != nil {
 		return err
 	}
@@ -351,7 +538,7 @@ func (s *RepoSyncService) handleCrawlPage(ctx context.Context, job worker.Queued
 	return nil
 }
 
-func (s *RepoSyncService) fetchRepoPage(ctx context.Context, j CrawlPageJob) ([]store.Listed, bool, error) {
+func (s *RepoIngestService) fetchRepoPage(ctx context.Context, j CrawlPageJob) ([]store.Listed, bool, error) {
 	switch j.Relation {
 	case store.Owner:
 		page, err := s.d.GitHub.ListOwned(ctx, j.Page)
@@ -375,10 +562,10 @@ func (s *RepoSyncService) fetchRepoPage(ctx context.Context, j CrawlPageJob) ([]
 		}
 		return items, page.HasNext, nil
 	}
-	return nil, false, fmt.Errorf("reposync: unknown relation %q", j.Relation)
+	return nil, false, fmt.Errorf("repoingest: unknown relation %q", j.Relation)
 }
 
-func (s *RepoSyncService) handleReadmeEnrichment(ctx context.Context, job worker.QueuedJob) error {
+func (s *RepoIngestService) handleReadmeEnrichment(ctx context.Context, job worker.QueuedJob) error {
 	var j SingleRepoJob
 	if err := json.Unmarshal(job.Payload, &j); err != nil {
 		return nil
@@ -415,7 +602,7 @@ func (s *RepoSyncService) handleReadmeEnrichment(ctx context.Context, job worker
 	return nil
 }
 
-func (s *RepoSyncService) handleRepoEmbedding(ctx context.Context, job worker.QueuedJob) error {
+func (s *RepoIngestService) handleRepoEmbedding(ctx context.Context, job worker.QueuedJob) error {
 	var j SingleRepoJob
 	if err := json.Unmarshal(job.Payload, &j); err != nil {
 		return nil
@@ -460,8 +647,8 @@ func rateLimitWait(err error) (time.Duration, bool) {
 	return time.Until(rl.Until), true
 }
 
-// emitProgress emits SyncProgressEvent, at most once a second unless now.
-func (s *RepoSyncService) emitProgress(reason string, now bool) {
+// emitProgress emits IngestProgressEvent, at most once a second unless now.
+func (s *RepoIngestService) emitProgress(reason string, now bool) {
 	if s.d.EmitProgress == nil {
 		return
 	}
@@ -474,7 +661,7 @@ func (s *RepoSyncService) emitProgress(reason string, now bool) {
 				s.pending = false
 				s.lastEmit = time.Now()
 				s.mu.Unlock()
-				s.d.EmitProgress(SyncProgress{Reason: reason})
+				s.d.EmitProgress(IngestProgress{Reason: reason})
 			})
 		}
 		s.mu.Unlock()
@@ -482,5 +669,5 @@ func (s *RepoSyncService) emitProgress(reason string, now bool) {
 	}
 	s.lastEmit = time.Now()
 	s.mu.Unlock()
-	s.d.EmitProgress(SyncProgress{Reason: reason})
+	s.d.EmitProgress(IngestProgress{Reason: reason})
 }

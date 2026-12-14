@@ -9,13 +9,20 @@ import * as store$0 from "../store/models.js";
 import * as worker$0 from "../worker/models.js";
 
 /**
- * RepoSyncStatus is the sync's state for the UI.
+ * IngestProgress is IngestProgressEvent's payload.
  */
-export interface RepoSyncStatus {
+export interface IngestProgress {
+    "reason": string;
+}
+
+/**
+ * IngestStatus is the ingest's state for the UI.
+ */
+export interface IngestStatus {
     "signedIn": boolean;
     "running": boolean;
-    "runs": store$0.RunState[] | null;
-    "counts": store$0.Counts;
+    "runs": store$0.IngestRunState[] | null;
+    "counts": store$0.RepoCounts;
     "queue": worker$0.Stats;
 
     /**
@@ -24,11 +31,4 @@ export interface RepoSyncStatus {
     "rateLimitedUntil": string | null;
     "rateLimitReason": string;
     "embeddingModel": string;
-}
-
-/**
- * SyncProgress is SyncProgressEvent's payload.
- */
-export interface SyncProgress {
-    "reason": string;
 }

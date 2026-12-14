@@ -10,13 +10,13 @@ import type { Events } from "@wailsio/runtime";
 import type * as auth$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/auth/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as reposync$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/reposync/models.js";
+import type * as repoingest$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/repoingest/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "auth:changed": auth$0.SessionInfo;
-            "repos:sync": reposync$0.SyncProgress;
+            "repos:ingest": repoingest$0.IngestProgress;
         }
     }
 }

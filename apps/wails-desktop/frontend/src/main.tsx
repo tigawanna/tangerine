@@ -1,5 +1,5 @@
 import { subscribeToSession } from "@/data-access-layer/auth/session";
-import { subscribeToRepoSync } from "@/data-access-layer/github/repos";
+import { subscribeToIngestProgress } from "@/data-access-layer/github/repos";
 // Paints the saved theme, font and scale before the first render.
 import "@/lib/appearance/store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -30,7 +30,7 @@ declare module "@tanstack/react-router" {
 
 // Go pushes session changes; re-run guards so /auth ↔ /profile follow them.
 subscribeToSession(queryClient);
-subscribeToRepoSync(queryClient);
+subscribeToIngestProgress(queryClient);
 queryClient.getQueryCache().subscribe((event) => {
   if (event.type === "updated" && event.query.queryKey[0] === "auth") {
     void router.invalidate();

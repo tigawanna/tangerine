@@ -101,6 +101,50 @@ func (c *Client) ListStarred(ctx context.Context, page int) (Page[StarredRepo], 
 	return Page[StarredRepo]{Items: items, HasNext: hasNext(resp.header, len(items))}, nil
 }
 
+// ListOwnedSince returns page (1-based) of owned repos updated since, most
+// recently pushed first. GitHub filters on updated time, so this is the cheap
+// delta for an owned-repo refresh: only repos that changed come back.
+func (c *Client) ListOwnedSince(ctx context.Context, since time.Time, page int) (Page[Repo], error) {
+	q := url.Values{
+		"affiliation": {"owner"},
+		"sort":        {"pushed"},
+		"direction":   {"desc"},
+		"since":       {since.UTC().Format(time.RFC3339)},
+		"per_page":    {fmt.Sprint(PageSize)},
+		"page":        {fmt.Sprint(page)},
+	}
+	resp, err := c.get(ctx, request{path: "/user/repos?" + q.Encode()})
+	if err != nil {
+		return Page[Repo]{}, err
+	}
+	var items []Repo
+	if err := json.Unmarshal(resp.body, &items); err != nil {
+		return Page[Repo]{}, fmt.Errorf("github: decode repos: %w", err)
+	}
+	return Page[Repo]{Items: items, HasNext: hasNext(resp.header, len(items))}, nil
+}
+
+// ListStarredLatest returns page (1-based) of stars, newest first. Unlike
+// /user/repos, /user/starred has no since filter: walk from page 1 and stop
+// once StarredAt is older than the last full crawl.
+func (c *Client) ListStarredLatest(ctx context.Context, page int) (Page[StarredRepo], error) {
+	q := url.Values{
+		"sort":      {"created"},
+		"direction": {"desc"},
+		"per_page":  {fmt.Sprint(PageSize)},
+		"page":      {fmt.Sprint(page)},
+	}
+	resp, err := c.get(ctx, request{path: "/user/starred?" + q.Encode(), accept: "application/vnd.github.star+json"})
+	if err != nil {
+		return Page[StarredRepo]{}, err
+	}
+	var items []StarredRepo
+	if err := json.Unmarshal(resp.body, &items); err != nil {
+		return Page[StarredRepo]{}, fmt.Errorf("github: decode stars: %w", err)
+	}
+	return Page[StarredRepo]{Items: items, HasNext: hasNext(resp.header, len(items))}, nil
+}
+
 // Readme is a repo's README as raw text.
 type Readme struct {
 	Text string
