@@ -325,15 +325,24 @@ func TestRepoDetailAndRelatedRepos(t *testing.T) {
 		t.Fatalf("other viewer err = %v, want ErrNoRepo", err)
 	}
 
-	// Repo 2 points almost the same way as 1; repo 3 is orthogonal.
+	// Repo 2 points almost the same way as 1; repo 3 is orthogonal; repo 4 is
+	// owned only, to prove the related list is not starred-only.
+	if _, err := db.SaveIngestPage(ctx, viewer, Owner, "r2", 1, []Listed{
+		{Repo: github.Repo{ID: 4, FullName: "o/d", Owner: github.Owner{Login: "o"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	near := make([]float32, EmbeddingDims)
 	near[0] = 0.9
 	near[1] = 0.1
+	owned := make([]float32, EmbeddingDims)
+	owned[0] = 0.7
+	owned[1] = 0.3
 	orthogonal := make([]float32, EmbeddingDims)
 	orthogonal[1] = 1
 	same := make([]float32, EmbeddingDims)
 	same[0] = 1
-	for id, vector := range map[int64][]float32{1: same, 2: near, 3: orthogonal} {
+	for id, vector := range map[int64][]float32{1: same, 2: near, 3: orthogonal, 4: owned} {
 		if err := db.SaveEmbedding(ctx, id, "model", 0, "h", vector); err != nil {
 			t.Fatal(err)
 		}
@@ -342,8 +351,12 @@ func TestRepoDetailAndRelatedRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(related) != 2 || related[0].Repo.ID != 2 || related[0].Similarity <= related[1].Similarity {
+	if len(related) != 3 || related[0].Repo.ID != 2 || related[0].Similarity <= related[1].Similarity {
 		t.Fatalf("related = %+v, want repo 2 first", related)
+	}
+	// Repo 4 is owned, not starred: it is included, with no starred date.
+	if related[1].Repo.ID != 4 || related[1].Repo.StarredAt != nil {
+		t.Fatalf("related[1] = %+v, want owned-only repo 4", related[1].Repo)
 	}
 	// A repo without a vector has nothing to compare against.
 	empty, err := db.RelatedRepos(ctx, viewer, 99, "model", 8)

@@ -53,22 +53,28 @@ DELETE FROM repo_embeddings
 WHERE model = ?;
 
 -- name: RelatedRepos :many
--- The viewer's starred repos nearest to one repo in embedding space.
--- vec_distance_cosine comes from ext/vec: 0 is identical, 2 is opposite.
--- The own join returns no rows when the repo has no embedding yet, so the
--- caller gets an empty list instead of a NULL distance.
+-- The viewer's repos nearest to one repo in embedding space: owned or
+-- starred, as long as the viewer has a link to them. The starred_at subquery
+-- returns NULL for an owned-only repo (same trick RepoDetail uses), so the UI
+-- can say which relation it is. vec_distance_cosine comes from ext/vec: 0 is
+-- identical, 2 is opposite. The own join returns no rows when the repo has no
+-- embedding yet, so the caller gets an empty list instead of a NULL distance.
 SELECT
 	r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	(SELECT l.starred_at FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star') AS starred_at,
+	(r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
 	vec_distance_cosine(re.embedding, own.embedding) AS distance
 FROM repo_embeddings re
 JOIN repo_embeddings own
 	ON own.repo_id = sqlc.arg(repo_id) AND own.model = sqlc.arg(model) AND own.chunk = 0
 JOIN repos r ON r.id = re.repo_id
-JOIN repo_links l
-	ON l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star'
 WHERE re.model = sqlc.arg(model) AND re.chunk = 0 AND re.repo_id != sqlc.arg(repo_id)
+	AND EXISTS (
+		SELECT 1 FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer)
+	)
 ORDER BY distance
 LIMIT sqlc.arg(max_results);
 

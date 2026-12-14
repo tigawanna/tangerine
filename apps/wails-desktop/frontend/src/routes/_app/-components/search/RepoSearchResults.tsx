@@ -1,6 +1,7 @@
-import { cn } from "@/lib/utils";
 import type { SearchedRepo } from "@/data-access-layer/github/repos";
-import { BookMarked, Loader2, Star } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Loader2 } from "lucide-react";
+import { RepoListItem } from "../RepoListItem";
 
 type RepoSearchResultsProps = {
   hits: SearchedRepo[];
@@ -15,9 +16,9 @@ type RepoSearchResultsProps = {
 };
 
 /**
- * Ranked semantic-search hits, shared by the global palette and the Stars page
- * search. Each row names the repo, why it matched (its description) and
- * whether it is owned or starred.
+ * Ranked semantic-search hits, shared by the global palette, the Stars page
+ * and the embeddings Search tab. Each row is the same RepoListItem as the
+ * normal lists, with the match score on the right.
  */
 export function RepoSearchResults({
   hits,
@@ -65,45 +66,15 @@ export function RepoSearchResults({
     >
       {hits.map((hit, index) => (
         <li key={hit.repo.id} role="option" aria-selected={index === activeIndex}>
-          <button
-            type="button"
-            onClick={() => onSelect(hit)}
+          <RepoListItem
+            repo={hit.repo}
+            similarity={hit.similarity}
+            compact
+            active={index === activeIndex}
             onMouseMove={() => onActiveIndexChange?.(index)}
-            className={cn(
-              "flex w-full items-start gap-3 px-3 py-2 text-left outline-none",
-              index === activeIndex && "bg-base-content/5",
-            )}
-            data-test={`repo-search-hit-${hit.repo.id}`}
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-sm font-medium">{hit.repo.fullName}</span>
-                {hit.repo.private ? (
-                  <span className="shrink-0 text-[10px] tracking-wide text-base-content/40 uppercase">
-                    Private
-                  </span>
-                ) : null}
-              </div>
-              {hit.repo.description ? (
-                <p className="line-clamp-1 text-xs text-base-content/60">{hit.repo.description}</p>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-base-content/45">
-                <span className="inline-flex items-center gap-1">
-                  {hit.repo.starredAt ? (
-                    <Star className="size-3" aria-hidden />
-                  ) : (
-                    <BookMarked className="size-3" aria-hidden />
-                  )}
-                  {hit.repo.starredAt ? "Starred" : "Mine"}
-                </span>
-                {hit.repo.language ? <span>{hit.repo.language}</span> : null}
-                <span>★ {hit.repo.stars}</span>
-              </div>
-            </div>
-            <span className="shrink-0 text-xs text-base-content/40 tabular-nums">
-              {Math.round(hit.similarity * 100)}%
-            </span>
-          </button>
+            onOpenDetails={() => onSelect(hit)}
+            testId={`repo-search-hit-${hit.repo.id}`}
+          />
         </li>
       ))}
     </ul>

@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import type { ColorKey } from "@/lib/appearance/constants";
-import { setColor, useAppearance } from "@/lib/appearance/store";
-import { Palette } from "lucide-react";
+import { isAtDefaults, resetAppearance, setColor, useAppearance } from "@/lib/appearance/store";
+import { Palette, RotateCcw } from "lucide-react";
 import { SaveThemeActions } from "./SaveThemeActions";
 import { SavedThemesList } from "./SavedThemesList";
 import { SettingsCard } from "./SettingsCard";
@@ -88,6 +88,22 @@ export function ColorsCard() {
             </Button>
           </div>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <p className="text-xs text-base-content/50">
+          Back to the stock palette, font and scale. Saved themes stay.
+        </p>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={isAtDefaults({ value: appearance })}
+          onClick={resetAppearance}
+          data-test="theme-reset"
+        >
+          <RotateCcw className="size-3.5" aria-hidden />
+          Reset to defaults
+        </Button>
       </div>
 
       <SaveThemeActions />

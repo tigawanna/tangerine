@@ -54,7 +54,7 @@ export function GlobalSearch() {
 
   function choose(hit: SearchedRepo) {
     changeOpen(false);
-    void navigate(repoDetailTarget(hit));
+    void navigate(repoDetailTarget(hit.repo));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {

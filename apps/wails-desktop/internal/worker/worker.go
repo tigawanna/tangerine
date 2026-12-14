@@ -44,8 +44,8 @@ type QueuedJob struct {
 type JobHandler func(ctx context.Context, job QueuedJob) error
 
 // JobQueueService owns the queue database and the consume loop. It is a Wails
-// service for its lifecycle, plus the read-only activity view the embeddings
-// page uses (Activity, DeadJobs, and the dead-letter actions).
+// service for its lifecycle, plus the activity view the embeddings page uses
+// (Activity, Jobs, DeadJobs, and their actions).
 type JobQueueService struct {
 	path string
 	log  *slog.Logger
@@ -53,6 +53,11 @@ type JobQueueService struct {
 	mu       sync.RWMutex
 	handlers map[string]JobHandler
 	onReady  []func()
+
+	// running maps a message ID being handled to its cancel function, so the
+	// activity page can stop a job that is already running.
+	runningMu sync.Mutex
+	running   map[int64]context.CancelFunc
 
 	db     *sql.DB
 	q      *queue.Queue
@@ -63,7 +68,12 @@ type JobQueueService struct {
 // NewJobQueueService prepares a worker whose queue lives at path. Nothing opens until
 // the app starts.
 func NewJobQueueService(path string, log *slog.Logger) *JobQueueService {
-	return &JobQueueService{path: path, log: log.With("component", "worker"), handlers: map[string]JobHandler{}}
+	return &JobQueueService{
+		path:     path,
+		log:      log.With("component", "worker"),
+		handlers: map[string]JobHandler{},
+		running:  map[int64]context.CancelFunc{},
+	}
 }
 
 // RegisterJobHandler registers handler for kind. A function, not a method, so
@@ -148,7 +158,90 @@ func (s *JobQueueService) Activity() (Stats, error) {
 	return QueueStats(ctx, s)
 }
 
-// DeadJob is one message the queue gave up on.type DeadJob struct {
+// QueueJob is one message still in the queue, for the activity page.
+type QueueJob struct {
+	ID      int64  `json:"id"`
+	Kind    string `json:"kind"`
+	Payload string `json:"payload"`
+	// State is "running" (held by a worker), "waiting" (ready now) or
+	// "delayed" (retry backoff).
+	State   string `json:"state"`
+	RunAt   string `json:"runAt"`
+	Attempt int    `json:"attempt"`
+	Error   string `json:"error"`
+}
+
+// queueStateHeld is _liustack_queue_deliveries.state for a message a Consume
+// holds. The queue uses 0 for waiting and 1 for held (3/4 for the dead
+// consumer); the version is pinned by go.mod.
+const queueStateHeld = 1
+
+// Jobs lists one page of the messages still in the queue, soonest first, dead
+// letters excluded (DeadJobs has those, with their actions). Bound: the
+// embeddings activity tab shows it.
+//
+// It reads the queue's delivery table directly: liustack/sqlite exposes
+// counts and dead letters but no listing of the live backlog.
+func (s *JobQueueService) Jobs(limit int, offset int) ([]QueueJob, error) {
+	if s.db == nil {
+		return nil, errors.New("worker: not started")
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT d.msg, d.state, d.run_at, d.attempt, coalesce(d.error, ''), q.body
+		FROM _liustack_queue_deliveries d
+		JOIN _liustack_queue q ON q.id = d.msg
+		WHERE d.queue = ?1 AND d.dead_at IS NULL
+		ORDER BY d.run_at, d.msg
+		LIMIT ?2 OFFSET ?3`, QueueName, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := time.Now().UnixMilli()
+	out := []QueueJob{}
+	for rows.Next() {
+		var (
+			id, state, runAt int64
+			attempt          int64
+			jobError         string
+			body             []byte
+		)
+		if err := rows.Scan(&id, &state, &runAt, &attempt, &jobError, &body); err != nil {
+			return nil, err
+		}
+		var queued QueuedJob
+		_ = json.Unmarshal(body, &queued)
+		job := QueueJob{
+			ID:      id,
+			Kind:    queued.Kind,
+			Payload: string(queued.Payload),
+			RunAt:   time.UnixMilli(runAt).UTC().Format(time.RFC3339),
+			Attempt: int(attempt),
+			Error:   jobError,
+		}
+		switch {
+		case state == queueStateHeld:
+			job.State = "running"
+		case runAt > now:
+			job.State = "delayed"
+		default:
+			job.State = "waiting"
+		}
+		out = append(out, job)
+	}
+	return out, rows.Err()
+}
+
+// DeadJob is one message the queue gave up on.
+type DeadJob struct {
 	ID      int64  `json:"id"`
 	Kind    string `json:"kind"`
 	Payload string `json:"payload"`
@@ -156,20 +249,33 @@ func (s *JobQueueService) Activity() (Stats, error) {
 	DeadAt  string `json:"deadAt"`
 }
 
-// DeadJobs lists up to limit dead messages, oldest first. Bound: the
+// DeadJobs lists one page of dead messages, oldest first. Bound: the
 // embeddings page shows them with requeue and delete actions.
-func (s *JobQueueService) DeadJobs(limit int) ([]DeadJob, error) {
+func (s *JobQueueService) DeadJobs(limit int, offset int) ([]DeadJob, error) {
 	if s.q == nil {
 		return nil, errors.New("worker: not started")
 	}
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 || limit > 200 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	// The queue hands out dead messages in order, n at a time: read up to the
+	// end of this page, then drop the ones before it.
+	if limit+offset > 500 {
+		return nil, errors.New("worker: dead letters page is too deep")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	messages, err := s.q.Dead(ctx, limit)
+	messages, err := s.q.Dead(ctx, limit+offset)
 	if err != nil {
 		return nil, err
+	}
+	if offset > len(messages) {
+		messages = nil
+	} else {
+		messages = messages[offset:]
 	}
 	out := make([]DeadJob, 0, len(messages))
 	for _, message := range messages {
@@ -209,6 +315,67 @@ func (s *JobQueueService) DeleteDead(ids []int64) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return s.q.Delete(ctx, ids)
+}
+
+// ForceRunNow makes a waiting or delayed message due immediately and reports
+// whether it moved. A held (running) message is left alone: it is already
+// running. Bound: the activity page's "run now" on a row in retry backoff.
+func (s *JobQueueService) ForceRunNow(id int64) (bool, error) {
+	if s.db == nil {
+		return false, errors.New("worker: not started")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// Same write the queue's own retry does: state 0 (not held), due now.
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE _liustack_queue_deliveries SET run_at = ?1 WHERE msg = ?2 AND state = 0`,
+		time.Now().UnixMilli(), id)
+	if err != nil {
+		return false, err
+	}
+	moved, err := result.RowsAffected()
+	return moved > 0, err
+}
+
+// CancelJob stops a message and reports whether it did. A running job is
+// cancelled through its context; a waiting or delayed one has its delivery
+// removed so it never runs. Bound: the activity page's "cancel" on a row.
+func (s *JobQueueService) CancelJob(id int64) (bool, error) {
+	s.runningMu.Lock()
+	cancel, running := s.running[id]
+	s.runningMu.Unlock()
+	if running {
+		cancel()
+		return true, nil
+	}
+	if s.db == nil {
+		return false, errors.New("worker: not started")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// One transaction: drop the delivery only while it is not held, then the
+	// message itself if nothing else delivers it. A consumer that took it in
+	// between flips state to held, so the conditional delete hits 0 rows.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx,
+		`DELETE FROM _liustack_queue_deliveries WHERE msg = ?1 AND state = 0`, id)
+	if err != nil {
+		return false, err
+	}
+	removed, err := result.RowsAffected()
+	if err != nil || removed == 0 {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM _liustack_queue WHERE id = ?1
+			AND NOT EXISTS (SELECT 1 FROM _liustack_queue_deliveries WHERE msg = ?1)`, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // Enqueue publishes a job. The message is on disk when it returns.
@@ -291,5 +458,23 @@ func (s *JobQueueService) dispatchQueuedJob(ctx context.Context, m *queue.Messag
 		s.log.Warn("dropping job with no registered handler", "id", m.ID, "kind", queuedJob.Kind)
 		return nil
 	}
-	return handler(ctx, queuedJob)
+	// A per-job context so CancelJob can stop this one handler without
+	// touching the consume loop or its siblings.
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.runningMu.Lock()
+	s.running[m.ID] = cancel
+	s.runningMu.Unlock()
+	defer func() {
+		s.runningMu.Lock()
+		delete(s.running, m.ID)
+		s.runningMu.Unlock()
+	}()
+	err := handler(jobCtx, queuedJob)
+	if jobCtx.Err() != nil && err != nil {
+		// Cancelled from the UI: the job is done, not failed, so the queue
+		// must not retry it.
+		return nil
+	}
+	return err
 }

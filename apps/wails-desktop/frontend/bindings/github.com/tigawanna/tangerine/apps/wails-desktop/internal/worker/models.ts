@@ -13,6 +13,24 @@ export interface DeadJob {
 }
 
 /**
+ * QueueJob is one message still in the queue, for the activity page.
+ */
+export interface QueueJob {
+    "id": number;
+    "kind": string;
+    "payload": string;
+
+    /**
+     * State is "running" (held by a worker), "waiting" (ready now) or
+     * "delayed" (retry backoff).
+     */
+    "state": string;
+    "runAt": string;
+    "attempt": number;
+    "error": string;
+}
+
+/**
  * Stats is the queue's backlog.
  */
 export interface Stats {

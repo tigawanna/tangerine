@@ -2,7 +2,6 @@ import { Input } from "@/components/ui/input";
 import { type SearchRelation, useSearchRepos } from "@/data-access-layer/github/repos";
 import { useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { useState } from "react";
 import { RelationFilter } from "../../-components/search/RelationFilter";
 import { RepoSearchResults } from "../../-components/search/RepoSearchResults";
 import { repoDetailTarget } from "../../-components/search/repo-detail-target";
@@ -10,13 +9,22 @@ import { useDebouncedValue } from "../../-components/search/use-debounced-value"
 
 /**
  * Search the stored embeddings in plain language: the query is embedded
- * on-device and every stored repo is ranked by cosine similarity.
+ * on-device and every stored repo is ranked by cosine similarity. Query and
+ * filter come from the URL, so opening a repo and going back keeps them.
  */
-export function EmbeddingsSearchSection() {
-  const [query, setQuery] = useState("");
-  const [relation, setRelation] = useState<SearchRelation>("");
+export function EmbeddingsSearchSection({
+  query,
+  filter,
+  onQueryChange,
+  onFilterChange,
+}: {
+  query: string;
+  filter: SearchRelation;
+  onQueryChange: (value: string) => void;
+  onFilterChange: (value: SearchRelation) => void;
+}) {
   const debouncedQuery = useDebouncedValue(query, 300);
-  const results = useSearchRepos(debouncedQuery, relation, 50);
+  const results = useSearchRepos(debouncedQuery, filter, 50);
   const navigate = useNavigate();
 
   return (
@@ -25,20 +33,24 @@ export function EmbeddingsSearchSection() {
         <Search className="size-4 shrink-0 text-base-content/40" aria-hidden />
         <Input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => onQueryChange(event.target.value)}
           placeholder="Ask for a repo in plain English…"
           aria-label="Search stored embeddings"
           className="h-10 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
           data-test="embeddings-search-input"
         />
-        <RelationFilter value={relation} onChange={setRelation} testId="embeddings-search-filter" />
+        <RelationFilter
+          value={filter}
+          onChange={onFilterChange}
+          testId="embeddings-search-filter"
+        />
       </div>
       <RepoSearchResults
         hits={results.data ?? []}
         isPending={results.isPending || results.isFetching}
         error={results.error ? String(results.error) : null}
         query={query}
-        onSelect={(hit) => void navigate(repoDetailTarget(hit))}
+        onSelect={(hit) => void navigate(repoDetailTarget(hit.repo))}
       />
     </div>
   );

@@ -180,23 +180,27 @@ const relatedRepos = `-- name: RelatedRepos :many
 SELECT
 	r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	(SELECT l.starred_at FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = ?1 AND l.relation = 'star') AS starred_at,
+	(r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
 	vec_distance_cosine(re.embedding, own.embedding) AS distance
 FROM repo_embeddings re
 JOIN repo_embeddings own
-	ON own.repo_id = ?1 AND own.model = ?2 AND own.chunk = 0
+	ON own.repo_id = ?2 AND own.model = ?3 AND own.chunk = 0
 JOIN repos r ON r.id = re.repo_id
-JOIN repo_links l
-	ON l.repo_id = r.id AND l.viewer = ?3 AND l.relation = 'star'
-WHERE re.model = ?2 AND re.chunk = 0 AND re.repo_id != ?1
+WHERE re.model = ?3 AND re.chunk = 0 AND re.repo_id != ?2
+	AND EXISTS (
+		SELECT 1 FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = ?1
+	)
 ORDER BY distance
 LIMIT ?4
 `
 
 type RelatedReposParams struct {
+	Viewer     string
 	RepoID     int64
 	Model      string
-	Viewer     string
 	MaxResults int64
 }
 
@@ -218,15 +222,17 @@ type RelatedReposRow struct {
 	Distance    interface{}
 }
 
-// The viewer's starred repos nearest to one repo in embedding space.
-// vec_distance_cosine comes from ext/vec: 0 is identical, 2 is opposite.
-// The own join returns no rows when the repo has no embedding yet, so the
-// caller gets an empty list instead of a NULL distance.
+// The viewer's repos nearest to one repo in embedding space: owned or
+// starred, as long as the viewer has a link to them. The starred_at subquery
+// returns NULL for an owned-only repo (same trick RepoDetail uses), so the UI
+// can say which relation it is. vec_distance_cosine comes from ext/vec: 0 is
+// identical, 2 is opposite. The own join returns no rows when the repo has no
+// embedding yet, so the caller gets an empty list instead of a NULL distance.
 func (q *Queries) RelatedRepos(ctx context.Context, arg RelatedReposParams) ([]RelatedReposRow, error) {
 	rows, err := q.db.QueryContext(ctx, relatedRepos,
+		arg.Viewer,
 		arg.RepoID,
 		arg.Model,
-		arg.Viewer,
 		arg.MaxResults,
 	)
 	if err != nil {

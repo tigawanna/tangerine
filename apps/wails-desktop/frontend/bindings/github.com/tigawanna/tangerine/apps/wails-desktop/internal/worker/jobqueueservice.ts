@@ -3,8 +3,8 @@
 
 /**
  * JobQueueService owns the queue database and the consume loop. It is a Wails
- * service for its lifecycle, plus the read-only activity view the embeddings
- * page uses (Activity, DeadJobs, and the dead-letter actions).
+ * service for its lifecycle, plus the activity view the embeddings page uses
+ * (Activity, Jobs, DeadJobs, and their actions).
  * @module
  */
 
@@ -25,11 +25,20 @@ export function Activity(): $CancellablePromise<$models.Stats> {
 }
 
 /**
- * DeadJobs lists up to limit dead messages, oldest first. Bound: the
+ * CancelJob stops a message and reports whether it did. A running job is
+ * cancelled through its context; a waiting or delayed one has its delivery
+ * removed so it never runs. Bound: the activity page's "cancel" on a row.
+ */
+export function CancelJob(id: number): $CancellablePromise<boolean> {
+    return $Call.ByID(3694832042, id);
+}
+
+/**
+ * DeadJobs lists one page of dead messages, oldest first. Bound: the
  * embeddings page shows them with requeue and delete actions.
  */
-export function DeadJobs(limit: number): $CancellablePromise<$models.DeadJob[] | null> {
-    return $Call.ByID(2601506815, limit);
+export function DeadJobs(limit: number, offset: number): $CancellablePromise<$models.DeadJob[] | null> {
+    return $Call.ByID(2601506815, limit, offset);
 }
 
 /**
@@ -38,6 +47,27 @@ export function DeadJobs(limit: number): $CancellablePromise<$models.DeadJob[] |
  */
 export function DeleteDead(ids: number[] | null): $CancellablePromise<number> {
     return $Call.ByID(3783350664, ids);
+}
+
+/**
+ * ForceRunNow makes a waiting or delayed message due immediately and reports
+ * whether it moved. A held (running) message is left alone: it is already
+ * running. Bound: the activity page's "run now" on a row in retry backoff.
+ */
+export function ForceRunNow(id: number): $CancellablePromise<boolean> {
+    return $Call.ByID(528962763, id);
+}
+
+/**
+ * Jobs lists one page of the messages still in the queue, soonest first, dead
+ * letters excluded (DeadJobs has those, with their actions). Bound: the
+ * embeddings activity tab shows it.
+ * 
+ * It reads the queue's delivery table directly: liustack/sqlite exposes
+ * counts and dead letters but no listing of the live backlog.
+ */
+export function Jobs(limit: number, offset: number): $CancellablePromise<$models.QueueJob[] | null> {
+    return $Call.ByID(852998757, limit, offset);
 }
 
 /**

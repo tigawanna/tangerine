@@ -8,5 +8,6 @@ export {
 
 export type {
     DeadJob,
+    QueueJob,
     Stats
 } from "./models.js";

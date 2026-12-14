@@ -1,11 +1,15 @@
 import {
   JobQueueService,
   type DeadJob,
+  type QueueJob,
   type Stats,
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-export type { DeadJob, Stats };
+export type { DeadJob, QueueJob, Stats };
+
+/** Rows per page for the queue lists; the DOM is not virtualized. */
+export const QueuePageSize = 10;
 
 /**
  * Queue backlog. Polled every few seconds, but only while its tab is visible:
@@ -17,18 +21,51 @@ export const queueActivityQueryOptions = queryOptions({
   refetchInterval: 5_000,
 });
 
-/** Dead letters: jobs that failed for good. */
-export const deadJobsQueryOptions = queryOptions({
-  queryKey: ["worker", "dead"],
-  queryFn: () => JobQueueService.DeadJobs(50),
-});
+/** One page of live messages: running, waiting and delayed. */
+export function queueJobsQueryOptions(offset: number, limit = QueuePageSize) {
+  return queryOptions({
+    queryKey: ["worker", "jobs", limit, offset],
+    queryFn: () => JobQueueService.Jobs(limit, offset),
+    refetchInterval: 5_000,
+  });
+}
+
+/** One page of dead letters: jobs that failed for good. */
+export function deadJobsQueryOptions(offset: number, limit = QueuePageSize) {
+  return queryOptions({
+    queryKey: ["worker", "dead", limit, offset],
+    queryFn: () => JobQueueService.DeadJobs(limit, offset),
+  });
+}
 
 export function useQueueActivity() {
   return useQuery(queueActivityQueryOptions);
 }
 
-export function useDeadJobs() {
-  return useQuery(deadJobsQueryOptions);
+export function useQueueJobs(offset: number) {
+  return useQuery(queueJobsQueryOptions(offset));
+}
+
+export function useDeadJobs(offset: number) {
+  return useQuery(deadJobsQueryOptions(offset));
+}
+
+/** Makes a delayed message due now, without waiting out its backoff. */
+export function useForceRunNow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => JobQueueService.ForceRunNow(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["worker"] }),
+  });
+}
+
+/** Stops a job: cancels it when running, drops it when only queued. */
+export function useCancelJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => JobQueueService.CancelJob(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["worker"] }),
+  });
 }
 
 /** Puts dead letters back in the queue (e.g. after a model download). */
