@@ -107,6 +107,8 @@ WHERE l.viewer = ? AND l.relation = ?
 ORDER BY coalesce(l.starred_at, r.pushed_at, r.created_at) DESC, r.full_name
 LIMIT ? OFFSET ?;
 
+-- ByFullName is the sort order, not a lookup: this returns every repo linked
+-- to viewer by the relation, not one repo matched on its full name.
 -- name: ListReposByFullName :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,

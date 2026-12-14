@@ -39,6 +39,7 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 	_ = json.Unmarshal([]byte(row.Topics), &topics)
 
 	var b strings.Builder
+	
 	b.WriteString(row.FullName)
 	if row.Description.String != "" {
 		b.WriteString("\n")

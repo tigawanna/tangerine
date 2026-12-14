@@ -96,9 +96,10 @@ type ListedRepo struct {
 	HasReadme   bool     `json:"hasReadme"`
 }
 
-// ListRepos returns viewer's repos linked by rel, newest first. It reads only
-// the local store: no GitHub request, so the WebView can page through the
-// library freely. limit is capped at 500.
+// ListRepos returns viewer's repos linked by rel: newest first for Owner and
+// Star, alphabetical by full name for anything else. It reads only the local
+// store: no GitHub request, so the WebView can page through the library
+// freely. limit is capped at 500.
 func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limit, offset int) ([]ListedRepo, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 500
@@ -138,6 +139,9 @@ func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limi
 		}
 		return out, nil
 	default:
+		// Not a single-repo lookup despite the name: ListReposByFullName is
+		// :many and returns every repo linked to viewer by rel, sorted by
+		// full name, one page at a time.
 		rows, err := s.q.ListReposByFullName(ctx, storegen.ListReposByFullNameParams{
 			Viewer: viewer, Relation: string(rel), Limit: int64(limit), Offset: int64(offset),
 		})
