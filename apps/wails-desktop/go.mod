@@ -5,6 +5,7 @@ go 1.26.6
 require (
 	github.com/adrg/xdg v0.5.3
 	github.com/liustack/sqlite v0.9.0
+	github.com/pocketbase/dbx v1.12.0
 	github.com/wailsapp/wails/v3 v3.0.0
 	github.com/zalando/go-keyring v0.2.8
 	turso.tech/database/tursogo v0.8.4

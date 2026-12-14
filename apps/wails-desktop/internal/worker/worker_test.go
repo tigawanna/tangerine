@@ -12,10 +12,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func TestEnqueueRunsHandler(t *testing.T) {
-	s := NewService(filepath.Join(t.TempDir(), "jobs.db"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+func TestEnqueueRunsJobHandler(t *testing.T) {
+	s := NewJobQueueService(filepath.Join(t.TempDir(), "jobs.db"), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := make(chan string, 1)
-	Handle(s, "echo", func(_ context.Context, job Job) error {
+	RegisterJobHandler(s, "echo", func(_ context.Context, job QueuedJob) error {
 		var text string
 		if err := json.Unmarshal(job.Payload, &text); err != nil {
 			return err

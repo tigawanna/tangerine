@@ -89,9 +89,9 @@ func (e *fakeEmbedder) Embed(context.Context, string) ([]float32, error) {
 	return v, nil
 }
 
-// queue runs jobs in order, honouring dedup keys, in place of worker.Service.
+// queue runs jobs in order, honouring dedup keys, in place of worker.JobQueueService.
 type queue struct {
-	jobs []worker.Job
+	jobs []worker.QueuedJob
 	keys map[string]bool
 }
 
@@ -114,7 +114,7 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 	q := &queue{keys: map[string]bool{}}
 	embedder := &fakeEmbedder{}
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := New(Deps{
+	svc := NewRepoSyncService(RepoSyncDeps{
 		Store: db,
 		GitHub: github.New(func(context.Context) (string, error) { return "tok", nil },
 			github.Options{BaseURL: srv.URL, Log: discard}),
@@ -127,13 +127,13 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 				return nil
 			}
 			q.keys[key] = true
-			q.jobs = append(q.jobs, worker.Job{Kind: kind, Payload: raw})
+			q.jobs = append(q.jobs, worker.QueuedJob{Kind: kind, Payload: raw})
 			return nil
 		},
 		Viewer: func() string { return "u1" },
 		Log:    discard,
 	})
-	handlers := map[string]worker.Handler{KindList: svc.handleList, KindEnrich: svc.handleEnrich, KindEmbed: svc.handleEmbed}
+	handlers := map[string]worker.JobHandler{KindList: svc.handleCrawlPage, KindEnrich: svc.handleReadmeEnrichment, KindEmbed: svc.handleRepoEmbedding}
 	drain := func() (ran map[string]int) {
 		ran = map[string]int{}
 		for retries := 0; len(q.jobs) > 0; {
@@ -220,8 +220,8 @@ func TestStubEmbedderSkipsWithoutFailing(t *testing.T) {
 	if _, err := db.SavePage(ctx, "u1", store.Star, "r1", 1, []store.Listed{{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	svc := New(Deps{Store: db, Viewer: func() string { return "u1" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	if err := svc.handleEmbed(ctx, worker.Job{Kind: KindEmbed, Payload: json.RawMessage(`{"repoId":1}`)}); err != nil {
+	svc := NewRepoSyncService(RepoSyncDeps{Store: db, Viewer: func() string { return "u1" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err := svc.handleRepoEmbedding(ctx, worker.QueuedJob{Kind: KindEmbed, Payload: json.RawMessage(`{"repoId":1}`)}); err != nil {
 		t.Fatalf("stub embed should skip, got %v", err)
 	}
 	if ids, _ := db.ReposWithoutEmbedding(ctx, "stub"); len(ids) != 1 {

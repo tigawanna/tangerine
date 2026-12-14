@@ -47,6 +47,8 @@ release. Add a tool name to select part of the graph. For example, run
 
 **Code:** React 19 Compiler — no `useMemo` / `useCallback` / `React.memo`. `@/` imports. `satisfies`. Zod v4 (`z.email()` / `z.url()`). JSDoc on utils. No `any` or type-hiding casts. `catch` is `unknown`.
 
+**Naming:** Optimize for a reader who has never opened the file, not for the shortest identifier. Give types, functions and constants the domain they belong to: `QueuedJob` not `Job`, `JobHandler` not `Handler` (which reads as an HTTP handler), `JobQueueService` not `Service`, `MaxConcurrentJobs` not `Workers`. If several packages each have a `Service`, qualify it with its domain. Avoid bare names that collide with concepts in other layers (`Handler`, `Event`, `Store`, `Client`, `Service`) unless a qualifier makes the meaning unambiguous — the name should say what it does without opening the file.
+
 **Control flow:** Prefer early returns over nested `if`s and JSX ternary soup. Guard pending/empty/error first, then the happy path. One-line `cond ? a : b` is fine; stacked ternaries in JSX are not — extract a helper or early-return.
 
 **UI:** shadcn. DaisyUI only for theme tokens, `btn` classes, or tiny standalone bits. Theme tokens, no hardcoded colors. Responsive (`md:`, `lg:`). `data-test` on interactive UI.

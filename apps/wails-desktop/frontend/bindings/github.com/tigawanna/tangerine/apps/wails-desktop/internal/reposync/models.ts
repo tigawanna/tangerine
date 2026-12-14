@@ -9,16 +9,9 @@ import * as store$0 from "../store/models.js";
 import * as worker$0 from "../worker/models.js";
 
 /**
- * Changed is ChangedEvent's payload.
+ * RepoSyncStatus is the sync's state for the UI.
  */
-export interface Changed {
-    "reason": string;
-}
-
-/**
- * Status is the sync's state for the UI.
- */
-export interface Status {
+export interface RepoSyncStatus {
     "signedIn": boolean;
     "running": boolean;
     "runs": store$0.RunState[] | null;
@@ -31,4 +24,11 @@ export interface Status {
     "rateLimitedUntil": string | null;
     "rateLimitReason": string;
     "embeddingModel": string;
+}
+
+/**
+ * SyncProgress is SyncProgressEvent's payload.
+ */
+export interface SyncProgress {
+    "reason": string;
 }

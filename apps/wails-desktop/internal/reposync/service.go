@@ -37,39 +37,39 @@ const (
 	KindEmbed  = "repos.embed"
 )
 
-// ChangedEvent fires (throttled) as a sync makes progress; call Status.
-const ChangedEvent = "repos:sync"
+// SyncProgressEvent fires (throttled) as a sync makes progress; call Status.
+const SyncProgressEvent = "repos:sync"
 
-// Changed is ChangedEvent's payload.
-type Changed struct {
+// SyncProgress is SyncProgressEvent's payload.
+type SyncProgress struct {
 	Reason string `json:"reason"`
 }
 
-// Viewer returns the signed-in Tangerine user's id ("" when signed out).
-type Viewer func() string
+// ViewerIDSource returns the signed-in Tangerine user's id ("" when signed out).
+type ViewerIDSource func() string
 
-// Enqueuer publishes a job (worker.Enqueue bound to a worker.Service).
-type Enqueuer func(ctx context.Context, kind string, payload any, opts ...worker.Option) error
+// JobEnqueuer publishes a job (worker.Enqueue bound to a worker.JobQueueService).
+type JobEnqueuer func(ctx context.Context, kind string, payload any, opts ...worker.Option) error
 
-// Deps are what the service runs on.
-type Deps struct {
+// RepoSyncDeps are what the service runs on.
+type RepoSyncDeps struct {
 	// StorePath is the database the service opens at startup. Tests pass
 	// an open Store instead.
 	StorePath string
 	Store     *store.Store
 	GitHub    *github.Client
 	Embedder  Embedder
-	Enqueue   Enqueuer
+	Enqueue   JobEnqueuer
 	Stats     func(ctx context.Context) (worker.Stats, error)
-	Viewer    Viewer
+	Viewer    ViewerIDSource
 	Log       *slog.Logger
-	// Emit sends ChangedEvent; nil until the app starts.
-	Emit func(Changed)
+	// Emit sends SyncProgressEvent; nil until the app starts.
+	EmitProgress func(SyncProgress)
 }
 
-// Service is bound to the WebView: Start, Status, EmbedMissing.
-type Service struct {
-	d  Deps
+// RepoSyncService is bound to the WebView: Start, Status, List, EmbedMissing.
+type RepoSyncService struct {
+	d  RepoSyncDeps
 	db atomic.Pointer[store.Store]
 
 	mu       sync.Mutex
@@ -77,8 +77,9 @@ type Service struct {
 	pending  bool
 }
 
-// New makes the service. Register its jobs with Register before the worker starts.
-func New(d Deps) *Service {
+// NewRepoSyncService makes the service. Register its jobs with
+// RegisterRepoSyncJobs before the worker starts.
+func NewRepoSyncService(d RepoSyncDeps) *RepoSyncService {
 	if d.Embedder == nil {
 		d.Embedder = StubEmbedder{}
 	}
@@ -86,26 +87,27 @@ func New(d Deps) *Service {
 		d.Log = slog.Default()
 	}
 	d.Log = d.Log.With("component", "reposync")
-	s := &Service{d: d}
+	s := &RepoSyncService{d: d}
 	if d.Store != nil {
 		s.db.Store(d.Store)
 	}
 	return s
 }
 
-// Register adds the sync's job handlers to w. A function, so Wails does not bind it.
-func Register(s *Service, w *worker.Service) {
-	worker.Handle(w, KindList, s.handleList)
-	worker.Handle(w, KindEnrich, s.handleEnrich)
-	worker.Handle(w, KindEmbed, s.handleEmbed)
+// RegisterRepoSyncJobs adds the sync's job handlers to the queue service. A
+// function, so Wails does not try to bind it to the WebView.
+func RegisterRepoSyncJobs(s *RepoSyncService, w *worker.JobQueueService) {
+	worker.RegisterJobHandler(w, KindList, s.handleCrawlPage)
+	worker.RegisterJobHandler(w, KindEnrich, s.handleReadmeEnrichment)
+	worker.RegisterJobHandler(w, KindEmbed, s.handleRepoEmbedding)
 }
 
 // ServiceStartup opens the database and wires the event emitter. List this
 // service before the worker so the store opens first and closes last.
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	if s.d.Emit == nil {
+func (s *RepoSyncService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	if s.d.EmitProgress == nil {
 		app := application.Get()
-		s.d.Emit = func(c Changed) { app.Event.Emit(ChangedEvent, c) }
+		s.d.EmitProgress = func(c SyncProgress) { app.Event.Emit(SyncProgressEvent, c) }
 	}
 	if s.db.Load() != nil || s.d.StorePath == "" {
 		return nil
@@ -120,7 +122,7 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 // ServiceShutdown closes the database.
-func (s *Service) ServiceShutdown() error {
+func (s *RepoSyncService) ServiceShutdown() error {
 	if db := s.db.Swap(nil); db != nil && s.d.StorePath != "" {
 		return db.Close()
 	}
@@ -137,7 +139,7 @@ var (
 // open (running, or stopped by a restart or error) resumes from its last
 // page; a finished one starts over, refreshing everything. Calling it twice
 // is harmless: page jobs are deduplicated.
-func (s *Service) Start() error {
+func (s *RepoSyncService) Start() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	viewer := s.d.Viewer()
@@ -165,18 +167,18 @@ func (s *Service) Start() error {
 		} else if page, err = db.ResumePage(ctx, viewer, rel, runID); err != nil {
 			return err
 		}
-		job := listJob{Viewer: viewer, Relation: rel, RunID: runID, Page: page}
-		if err := s.d.Enqueue(ctx, KindList, job, worker.Dedup(job.key())); err != nil {
+		job := CrawlPageJob{Viewer: viewer, Relation: rel, RunID: runID, Page: page}
+		if err := s.d.Enqueue(ctx, KindList, job, worker.Dedup(job.dedupKey())); err != nil {
 			return err
 		}
 		s.d.Log.Info("sync queued", "relation", rel, "run", runID, "page", page)
 	}
-	s.changed("started", true)
+	s.emitProgress("started", true)
 	return nil
 }
 
-// Status is the sync's state for the UI.
-type Status struct {
+// RepoSyncStatus is the sync's state for the UI.
+type RepoSyncStatus struct {
 	SignedIn bool             `json:"signedIn"`
 	Running  bool             `json:"running"`
 	Runs     []store.RunState `json:"runs"`
@@ -189,10 +191,10 @@ type Status struct {
 }
 
 // Status reports crawl progress, stored counts and the job backlog.
-func (s *Service) Status() (Status, error) {
+func (s *RepoSyncService) Status() (RepoSyncStatus, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out := Status{EmbeddingModel: s.d.Embedder.Model()}
+	out := RepoSyncStatus{EmbeddingModel: s.d.Embedder.Model()}
 	if until, reason := s.d.GitHub.BlockedUntil(); !until.IsZero() {
 		formatted := until.UTC().Format(time.RFC3339)
 		out.RateLimitedUntil, out.RateLimitReason = &formatted, reason
@@ -229,7 +231,7 @@ func (s *Service) Status() (Status, error) {
 // List returns the signed-in viewer's stored repos for a relation ("owner" or
 // "star"). This is a local store read, not a GitHub call, so the WebView can
 // refresh it as often as it likes.
-func (s *Service) List(relation string, limit int) ([]store.ListedRepo, error) {
+func (s *RepoSyncService) List(relation string, limit int) ([]store.ListedRepo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	viewer := s.d.Viewer()
@@ -249,7 +251,7 @@ func (s *Service) List(relation string, limit int) ([]store.ListedRepo, error) {
 
 // EmbedMissing queues an embed job for every stored repo without a vector
 // from the current model: run it once a real Embedder is in place.
-func (s *Service) EmbedMissing() (int, error) {
+func (s *RepoSyncService) EmbedMissing() (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	db := s.db.Load()
@@ -263,34 +265,34 @@ func (s *Service) EmbedMissing() (int, error) {
 	batch := strconv.FormatInt(time.Now().UnixMilli(), 36)
 	for _, id := range ids {
 		key := fmt.Sprintf("%s:missing-%s:%d", KindEmbed, batch, id)
-		if err := s.d.Enqueue(ctx, KindEmbed, repoJob{RepoID: id}, worker.Dedup(key)); err != nil {
+		if err := s.d.Enqueue(ctx, KindEmbed, SingleRepoJob{RepoID: id}, worker.Dedup(key)); err != nil {
 			return 0, err
 		}
 	}
-	s.changed("embed-missing", true)
+	s.emitProgress("embed-missing", true)
 	return len(ids), nil
 }
 
-// listJob fetches one page of a crawl.
-type listJob struct {
+// CrawlPageJob fetches one page of a crawl.
+type CrawlPageJob struct {
 	Viewer   string         `json:"viewer"`
 	Relation store.Relation `json:"relation"`
 	RunID    string         `json:"runId"`
 	Page     int            `json:"page"`
 }
 
-func (j listJob) key() string {
+func (j CrawlPageJob) dedupKey() string {
 	return fmt.Sprintf("%s:%s:%s:%s:%d", KindList, j.Viewer, j.Relation, j.RunID, j.Page)
 }
 
-// repoJob works on one repo.
-type repoJob struct {
+// SingleRepoJob works on one repo.
+type SingleRepoJob struct {
 	RunID  string `json:"runId,omitempty"`
 	RepoID int64  `json:"repoId"`
 }
 
-func (s *Service) handleList(ctx context.Context, job worker.Job) error {
-	var j listJob
+func (s *RepoSyncService) handleCrawlPage(ctx context.Context, job worker.QueuedJob) error {
+	var j CrawlPageJob
 	if err := json.Unmarshal(job.Payload, &j); err != nil {
 		return nil // malformed: drop
 	}
@@ -309,13 +311,13 @@ func (s *Service) handleList(ctx context.Context, job worker.Job) error {
 		return nil
 	}
 
-	items, hasNext, err := s.fetchPage(ctx, j)
+	items, hasNext, err := s.fetchRepoPage(ctx, j)
 	if err != nil {
 		if wait, ok := rateLimitWait(err); ok {
 			return worker.RetryIn(wait)
 		}
 		_ = db.FailRun(ctx, j.Viewer, j.Relation, j.RunID, err)
-		s.changed("error", true)
+		s.emitProgress("error", true)
 		return err // the queue retries with backoff
 	}
 
@@ -325,7 +327,7 @@ func (s *Service) handleList(ctx context.Context, job worker.Job) error {
 	}
 	for _, id := range stale {
 		key := fmt.Sprintf("%s:%s:%d", KindEnrich, j.RunID, id)
-		if err := s.d.Enqueue(ctx, KindEnrich, repoJob{RunID: j.RunID, RepoID: id}, worker.Dedup(key)); err != nil {
+		if err := s.d.Enqueue(ctx, KindEnrich, SingleRepoJob{RunID: j.RunID, RepoID: id}, worker.Dedup(key)); err != nil {
 			return err
 		}
 	}
@@ -334,10 +336,10 @@ func (s *Service) handleList(ctx context.Context, job worker.Job) error {
 	if hasNext {
 		next := j
 		next.Page++
-		if err := s.d.Enqueue(ctx, KindList, next, worker.Dedup(next.key())); err != nil {
+		if err := s.d.Enqueue(ctx, KindList, next, worker.Dedup(next.dedupKey())); err != nil {
 			return err
 		}
-		s.changed("page", false)
+		s.emitProgress("page", false)
 		return nil
 	}
 	removed, err := db.FinishRun(ctx, j.Viewer, j.Relation, j.RunID)
@@ -345,11 +347,11 @@ func (s *Service) handleList(ctx context.Context, job worker.Job) error {
 		return err
 	}
 	s.d.Log.Info("crawl finished", "relation", j.Relation, "pages", j.Page, "unlinked", removed)
-	s.changed("finished", true)
+	s.emitProgress("finished", true)
 	return nil
 }
 
-func (s *Service) fetchPage(ctx context.Context, j listJob) ([]store.Listed, bool, error) {
+func (s *RepoSyncService) fetchRepoPage(ctx context.Context, j CrawlPageJob) ([]store.Listed, bool, error) {
 	switch j.Relation {
 	case store.Owner:
 		page, err := s.d.GitHub.ListOwned(ctx, j.Page)
@@ -376,8 +378,8 @@ func (s *Service) fetchPage(ctx context.Context, j listJob) ([]store.Listed, boo
 	return nil, false, fmt.Errorf("reposync: unknown relation %q", j.Relation)
 }
 
-func (s *Service) handleEnrich(ctx context.Context, job worker.Job) error {
-	var j repoJob
+func (s *RepoSyncService) handleReadmeEnrichment(ctx context.Context, job worker.QueuedJob) error {
+	var j SingleRepoJob
 	if err := json.Unmarshal(job.Payload, &j); err != nil {
 		return nil
 	}
@@ -406,15 +408,15 @@ func (s *Service) handleEnrich(ctx context.Context, job worker.Job) error {
 		return err
 	}
 	key := fmt.Sprintf("%s:%s:%d", KindEmbed, j.RunID, j.RepoID)
-	if err := s.d.Enqueue(ctx, KindEmbed, repoJob{RunID: j.RunID, RepoID: j.RepoID}, worker.Dedup(key)); err != nil {
+	if err := s.d.Enqueue(ctx, KindEmbed, SingleRepoJob{RunID: j.RunID, RepoID: j.RepoID}, worker.Dedup(key)); err != nil {
 		return err
 	}
-	s.changed("enriched", false)
+	s.emitProgress("enriched", false)
 	return nil
 }
 
-func (s *Service) handleEmbed(ctx context.Context, job worker.Job) error {
-	var j repoJob
+func (s *RepoSyncService) handleRepoEmbedding(ctx context.Context, job worker.QueuedJob) error {
+	var j SingleRepoJob
 	if err := json.Unmarshal(job.Payload, &j); err != nil {
 		return nil
 	}
@@ -445,7 +447,7 @@ func (s *Service) handleEmbed(ctx context.Context, job worker.Job) error {
 	if err := db.SaveEmbedding(ctx, j.RepoID, model, 0, doc.Hash, vector); err != nil {
 		return err
 	}
-	s.changed("embedded", false)
+	s.emitProgress("embedded", false)
 	return nil
 }
 
@@ -458,9 +460,9 @@ func rateLimitWait(err error) (time.Duration, bool) {
 	return time.Until(rl.Until), true
 }
 
-// changed emits ChangedEvent, at most once a second unless now.
-func (s *Service) changed(reason string, now bool) {
-	if s.d.Emit == nil {
+// emitProgress emits SyncProgressEvent, at most once a second unless now.
+func (s *RepoSyncService) emitProgress(reason string, now bool) {
+	if s.d.EmitProgress == nil {
 		return
 	}
 	s.mu.Lock()
@@ -472,7 +474,7 @@ func (s *Service) changed(reason string, now bool) {
 				s.pending = false
 				s.lastEmit = time.Now()
 				s.mu.Unlock()
-				s.d.Emit(Changed{Reason: reason})
+				s.d.EmitProgress(SyncProgress{Reason: reason})
 			})
 		}
 		s.mu.Unlock()
@@ -480,5 +482,5 @@ func (s *Service) changed(reason string, now bool) {
 	}
 	s.lastEmit = time.Now()
 	s.mu.Unlock()
-	s.d.Emit(Changed{Reason: reason})
+	s.d.EmitProgress(SyncProgress{Reason: reason})
 }

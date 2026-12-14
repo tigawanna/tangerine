@@ -16,7 +16,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "auth:changed": auth$0.SessionInfo;
-            "repos:sync": reposync$0.Changed;
+            "repos:sync": reposync$0.SyncProgress;
         }
     }
 }

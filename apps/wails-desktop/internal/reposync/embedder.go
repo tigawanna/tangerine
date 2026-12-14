@@ -7,7 +7,7 @@ import (
 
 // Embedder turns a repo document into a vector of store.EmbeddingDims floats.
 // The real one (EmbeddingGemma or similar) is a separate service still to
-// be written; pass it to New in place of StubEmbedder.
+// be written; pass it to NewRepoSyncService in place of StubEmbedder.
 type Embedder interface {
 	// Model names the model; embeddings are stored per model, so changing
 	// it re-embeds everything without touching the repos table.

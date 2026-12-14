@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
 )
 
@@ -31,13 +32,20 @@ type Listed struct {
 
 // StartRun begins (or restarts) a crawl of viewer's relation as runID.
 func (s *Store) StartRun(ctx context.Context, viewer string, rel Relation, runID string) error {
-	_, err := s.db.ExecContext(ctx, `
+	// Named placeholders ({:name}) are bound as parameters by dbx. An upsert
+	// can't be expressed with dbx.Insert, so that one statement keeps its SQL
+	// text — but reads far better than a row of anonymous "?" arguments.
+	_, err := s.builder(ctx).NewQuery(`
 		INSERT INTO sync_state (viewer, relation, run_id, page, seen, started_at, finished_at, error)
-		VALUES (?, ?, ?, 0, 0, ?, NULL, NULL)
+		VALUES ({:viewer}, {:relation}, {:run_id}, 0, 0, {:started_at}, NULL, NULL)
 		ON CONFLICT(viewer, relation) DO UPDATE SET
 			run_id = excluded.run_id, page = 0, seen = 0,
-			started_at = excluded.started_at, finished_at = NULL, error = NULL`,
-		viewer, string(rel), runID, now())
+			started_at = excluded.started_at, finished_at = NULL, error = NULL`).Bind(dbx.Params{
+		"viewer":     viewer,
+		"relation":   string(rel),
+		"run_id":     runID,
+		"started_at": now(),
+	}).Execute()
 	return err
 }
 
@@ -45,9 +53,11 @@ func (s *Store) StartRun(ctx context.Context, viewer string, rel Relation, runID
 func (s *Store) CurrentRun(ctx context.Context, viewer string, rel Relation) (string, error) {
 	var runID string
 	var finished sql.NullString
-	err := s.db.QueryRowContext(ctx,
-		`SELECT run_id, finished_at FROM sync_state WHERE viewer = ? AND relation = ?`,
-		viewer, string(rel)).Scan(&runID, &finished)
+	// HashExp ANDs its keys into a WHERE clause: dbx quotes the columns and
+	// binds every value, so nothing is spliced into the SQL text.
+	err := s.builder(ctx).Select("run_id", "finished_at").From("sync_state").
+		Where(dbx.HashExp{"viewer": viewer, "relation": string(rel)}).
+		Row(&runID, &finished)
 	if errors.Is(err, sql.ErrNoRows) || finished.Valid {
 		return "", nil
 	}
@@ -77,11 +87,13 @@ func (s *Store) SavePage(ctx context.Context, viewer string, rel Relation, runID
 			license = &r.License.SPDXID
 		}
 		pushedAt := timePtr(r.PushedAt)
-		_, err = tx.ExecContext(ctx, `
+		_, err = tx.NewQuery(`
 			INSERT INTO repos (id, node_id, full_name, owner, name, description, html_url, homepage,
 				language, topics, stars, forks, private, fork, archived, default_branch, license,
 				created_at, updated_at, pushed_at, synced_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES ({:id}, {:node_id}, {:full_name}, {:owner}, {:name}, {:description}, {:html_url}, {:homepage},
+				{:language}, {:topics}, {:stars}, {:forks}, {:private}, {:fork}, {:archived},
+				{:default_branch}, {:license}, {:created_at}, {:updated_at}, {:pushed_at}, {:synced_at})
 			ON CONFLICT(id) DO UPDATE SET
 				node_id = excluded.node_id, full_name = excluded.full_name, owner = excluded.owner,
 				name = excluded.name, description = excluded.description, html_url = excluded.html_url,
@@ -90,28 +102,51 @@ func (s *Store) SavePage(ctx context.Context, viewer string, rel Relation, runID
 				fork = excluded.fork, archived = excluded.archived,
 				default_branch = excluded.default_branch, license = excluded.license,
 				created_at = excluded.created_at, updated_at = excluded.updated_at,
-				pushed_at = excluded.pushed_at, synced_at = excluded.synced_at`,
-			r.ID, r.NodeID, r.FullName, r.Owner.Login, r.Name, r.Description, r.HTMLURL, r.Homepage,
-			r.Language, string(topics), r.StargazersCount, r.ForksCount, boolInt(r.Private),
-			boolInt(r.Fork), boolInt(r.Archived), r.DefaultBranch, license,
-			formatTime(r.CreatedAt), formatTime(r.UpdatedAt), pushedAt, syncedAt)
+				pushed_at = excluded.pushed_at, synced_at = excluded.synced_at`).Bind(dbx.Params{
+			"id":             r.ID,
+			"node_id":        r.NodeID,
+			"full_name":      r.FullName,
+			"owner":          r.Owner.Login,
+			"name":           r.Name,
+			"description":    r.Description,
+			"html_url":       r.HTMLURL,
+			"homepage":       r.Homepage,
+			"language":       r.Language,
+			"topics":         string(topics),
+			"stars":          r.StargazersCount,
+			"forks":          r.ForksCount,
+			"private":        boolInt(r.Private),
+			"fork":           boolInt(r.Fork),
+			"archived":       boolInt(r.Archived),
+			"default_branch": r.DefaultBranch,
+			"license":        license,
+			"created_at":     formatTime(r.CreatedAt),
+			"updated_at":     formatTime(r.UpdatedAt),
+			"pushed_at":      pushedAt,
+			"synced_at":      syncedAt,
+		}).Execute()
 		if err != nil {
 			return nil, fmt.Errorf("store: upsert %s: %w", r.FullName, err)
 		}
-		_, err = tx.ExecContext(ctx, `
+		_, err = tx.NewQuery(`
 			INSERT INTO repo_links (viewer, repo_id, relation, starred_at, run_id)
-			VALUES (?, ?, ?, ?, ?)
+			VALUES ({:viewer}, {:repo_id}, {:relation}, {:starred_at}, {:run_id})
 			ON CONFLICT(viewer, repo_id, relation) DO UPDATE SET
-				starred_at = excluded.starred_at, run_id = excluded.run_id`,
-			viewer, r.ID, string(rel), timePtr(item.StarredAt), runID)
+				starred_at = excluded.starred_at, run_id = excluded.run_id`).Bind(dbx.Params{
+			"viewer":     viewer,
+			"repo_id":    r.ID,
+			"relation":   string(rel),
+			"starred_at": timePtr(item.StarredAt),
+			"run_id":     runID,
+		}).Execute()
 		if err != nil {
 			return nil, fmt.Errorf("store: link %s: %w", r.FullName, err)
 		}
 
 		var enrichedAt, enrichedPushedAt sql.NullString
-		err = tx.QueryRowContext(ctx,
-			`SELECT enriched_at, enriched_pushed_at FROM repos WHERE id = ?`, r.ID).
-			Scan(&enrichedAt, &enrichedPushedAt)
+		err = tx.Select("enriched_at", "enriched_pushed_at").From("repos").
+			Where(dbx.HashExp{"id": r.ID}).
+			Row(&enrichedAt, &enrichedPushedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -119,10 +154,12 @@ func (s *Store) SavePage(ctx context.Context, viewer string, rel Relation, runID
 			stale = append(stale, r.ID)
 		}
 	}
-	_, err = tx.ExecContext(ctx, `
-		UPDATE sync_state SET page = ?, seen = seen + ?
-		WHERE viewer = ? AND relation = ? AND run_id = ?`,
-		page, len(items), viewer, string(rel), runID)
+	// An Expression used as a Params value stays SQL (a database increment)
+	// instead of becoming a bound literal.
+	_, err = tx.Update("sync_state", dbx.Params{
+		"page": page,
+		"seen": dbx.NewExp("seen + {:count}", dbx.Params{"count": len(items)}),
+	}, dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
 	if err != nil {
 		return nil, err
 	}
@@ -138,23 +175,25 @@ func (s *Store) FinishRun(ctx context.Context, viewer string, rel Relation, runI
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res, err := tx.ExecContext(ctx,
-		`DELETE FROM repo_links WHERE viewer = ? AND relation = ? AND run_id <> ?`,
-		viewer, string(rel), runID)
+	res, err := tx.Delete("repo_links", dbx.And(
+		dbx.HashExp{"viewer": viewer, "relation": string(rel)},
+		dbx.NewExp("run_id <> {:run_id}", dbx.Params{"run_id": runID}),
+	)).Execute()
 	if err != nil {
 		return 0, err
 	}
 	removed, _ = res.RowsAffected()
-	orphans := `SELECT id FROM repos WHERE id NOT IN (SELECT repo_id FROM repo_links)`
-	if _, err := tx.ExecContext(ctx, `DELETE FROM repo_embeddings WHERE repo_id IN (`+orphans+`)`); err != nil {
+	// Prune the repos no one links to any more, then their vectors. The
+	// subquery is shared; embeddings are keyed by repo_id, repos by id.
+	unlinked := `SELECT id FROM repos WHERE id NOT IN (SELECT repo_id FROM repo_links)`
+	if _, err := tx.Delete("repo_embeddings", dbx.NewExp("repo_id IN ("+unlinked+")")).Execute(); err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM repos WHERE id IN (`+orphans+`)`); err != nil {
+	if _, err := tx.Delete("repos", dbx.NewExp("id IN ("+unlinked+")")).Execute(); err != nil {
 		return 0, err
 	}
-	_, err = tx.ExecContext(ctx,
-		`UPDATE sync_state SET finished_at = ? WHERE viewer = ? AND relation = ? AND run_id = ?`,
-		now(), viewer, string(rel), runID)
+	_, err = tx.Update("sync_state", dbx.Params{"finished_at": now()},
+		dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
 	if err != nil {
 		return 0, err
 	}
@@ -164,18 +203,17 @@ func (s *Store) FinishRun(ctx context.Context, viewer string, rel Relation, runI
 // FailRun records why runID stopped. The run stays open so Start can resume
 // it; nothing is pruned.
 func (s *Store) FailRun(ctx context.Context, viewer string, rel Relation, runID string, cause error) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE sync_state SET error = ? WHERE viewer = ? AND relation = ? AND run_id = ?`,
-		cause.Error(), viewer, string(rel), runID)
+	_, err := s.builder(ctx).Update("sync_state", dbx.Params{"error": cause.Error()},
+		dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).Execute()
 	return err
 }
 
 // ResumePage is the next page to fetch for runID (last stored + 1).
 func (s *Store) ResumePage(ctx context.Context, viewer string, rel Relation, runID string) (int, error) {
 	var page int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT page FROM sync_state WHERE viewer = ? AND relation = ? AND run_id = ?`,
-		viewer, string(rel), runID).Scan(&page)
+	err := s.builder(ctx).Select("page").From("sync_state").
+		Where(dbx.HashExp{"viewer": viewer, "relation": string(rel), "run_id": runID}).
+		Row(&page)
 	return page + 1, err
 }
 
@@ -194,9 +232,9 @@ var ErrNoRepo = errors.New("store: repo not found")
 func (s *Store) EnrichTarget(ctx context.Context, id int64) (EnrichTarget, error) {
 	var t EnrichTarget
 	var etag, pushed sql.NullString
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, full_name, readme_etag, pushed_at FROM repos WHERE id = ?`, id).
-		Scan(&t.ID, &t.FullName, &etag, &pushed)
+	err := s.builder(ctx).Select("id", "full_name", "readme_etag", "pushed_at").
+		From("repos").Where(dbx.HashExp{"id": id}).
+		Row(&t.ID, &t.FullName, &etag, &pushed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNoRepo
 	}
@@ -210,19 +248,24 @@ func (s *Store) EnrichTarget(ctx context.Context, id int64) (EnrichTarget, error
 // SaveReadme records a README fetch. When readme.NotModified the stored text
 // stays; when readme.Missing it is cleared.
 func (s *Store) SaveReadme(ctx context.Context, id int64, readme github.Readme, pushedAt *string) error {
+	where := dbx.HashExp{"id": id}
 	if readme.NotModified {
-		_, err := s.db.ExecContext(ctx,
-			`UPDATE repos SET enriched_at = ?, enriched_pushed_at = ? WHERE id = ?`,
-			now(), pushedAt, id)
+		_, err := s.builder(ctx).Update("repos", dbx.Params{
+			"enriched_at":        now(),
+			"enriched_pushed_at": pushedAt,
+		}, where).Execute()
 		return err
 	}
 	var text, etag *string
 	if !readme.Missing {
 		text, etag = &readme.Text, &readme.ETag
 	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE repos SET readme = ?, readme_etag = ?, enriched_at = ?, enriched_pushed_at = ? WHERE id = ?`,
-		text, etag, now(), pushedAt, id)
+	_, err := s.builder(ctx).Update("repos", dbx.Params{
+		"readme":             text,
+		"readme_etag":        etag,
+		"enriched_at":        now(),
+		"enriched_pushed_at": pushedAt,
+	}, where).Execute()
 	return err
 }
 
@@ -239,9 +282,9 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 	var fullName string
 	var description, language, readme sql.NullString
 	var topicsJSON string
-	err := s.db.QueryRowContext(ctx,
-		`SELECT full_name, description, language, topics, readme FROM repos WHERE id = ?`, id).
-		Scan(&fullName, &description, &language, &topicsJSON, &readme)
+	err := s.builder(ctx).Select("full_name", "description", "language", "topics", "readme").
+		From("repos").Where(dbx.HashExp{"id": id}).
+		Row(&fullName, &description, &language, &topicsJSON, &readme)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{}, ErrNoRepo
 	}
@@ -273,9 +316,9 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 // ("" when there is none).
 func (s *Store) EmbeddingHash(ctx context.Context, id int64, model string) (string, error) {
 	var hash string
-	err := s.db.QueryRowContext(ctx,
-		`SELECT content_hash FROM repo_embeddings WHERE repo_id = ? AND model = ? AND chunk = 0`,
-		id, model).Scan(&hash)
+	err := s.builder(ctx).Select("content_hash").From("repo_embeddings").
+		Where(dbx.HashExp{"repo_id": id, "model": model, "chunk": 0}).
+		Row(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -287,35 +330,33 @@ func (s *Store) SaveEmbedding(ctx context.Context, id int64, model string, chunk
 	if len(vector) != EmbeddingDims {
 		return fmt.Errorf("store: embedding has %d dims, want %d", len(vector), EmbeddingDims)
 	}
-	_, err := s.db.ExecContext(ctx, `
+	// vector32() is a Turso function, so the vector is bound into it as a
+	// parameter rather than passed to a dbx.Insert.
+	_, err := s.builder(ctx).NewQuery(`
 		INSERT INTO repo_embeddings (repo_id, model, chunk, content_hash, embedding, embedded_at)
-		VALUES (?, ?, ?, ?, vector32(?), ?)
+		VALUES ({:repo_id}, {:model}, {:chunk}, {:content_hash}, vector32({:vector}), {:embedded_at})
 		ON CONFLICT(repo_id, model, chunk) DO UPDATE SET
 			content_hash = excluded.content_hash, embedding = excluded.embedding,
-			embedded_at = excluded.embedded_at`,
-		id, model, chunk, hash, vectorJSON(vector), now())
+			embedded_at = excluded.embedded_at`).Bind(dbx.Params{
+		"repo_id":      id,
+		"model":        model,
+		"chunk":        chunk,
+		"content_hash": hash,
+		"vector":       vectorJSON(vector),
+		"embedded_at":  now(),
+	}).Execute()
 	return err
 }
 
 // ReposWithoutEmbedding lists the repos with no chunk-0 embedding by model.
 func (s *Store) ReposWithoutEmbedding(ctx context.Context, model string) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id FROM repos WHERE id NOT IN (
-			SELECT repo_id FROM repo_embeddings WHERE model = ? AND chunk = 0)
-		ORDER BY id`, model)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	err := s.builder(ctx).Select("id").From("repos").
+		Where(dbx.NewExp(`id NOT IN (
+			SELECT repo_id FROM repo_embeddings WHERE model={:model} AND chunk=0)`,
+			dbx.Params{"model": model})).
+		OrderBy("id").Column(&ids)
+	return ids, err
 }
 
 // RunState is one crawl's progress.
@@ -340,46 +381,56 @@ type Counts struct {
 
 // Runs returns viewer's crawl states.
 func (s *Store) Runs(ctx context.Context, viewer string) ([]RunState, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT relation, run_id, page, seen, started_at, finished_at, error
-		FROM sync_state WHERE viewer = ? ORDER BY relation`, viewer)
+	type runRow struct {
+		Relation   string         `db:"relation"`
+		RunID      string         `db:"run_id"`
+		Page       int            `db:"page"`
+		Seen       int            `db:"seen"`
+		StartedAt  string         `db:"started_at"`
+		FinishedAt sql.NullString `db:"finished_at"`
+		Error      sql.NullString `db:"error"`
+	}
+	var scanned []runRow
+	err := s.builder(ctx).Select("relation", "run_id", "page", "seen", "started_at", "finished_at", "error").
+		From("sync_state").Where(dbx.HashExp{"viewer": viewer}).
+		OrderBy("relation").All(&scanned)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []RunState
-	for rows.Next() {
-		var r RunState
-		var rel string
-		var finished, failed sql.NullString
-		if err := rows.Scan(&rel, &r.RunID, &r.Page, &r.Seen, &r.StartedAt, &finished, &failed); err != nil {
-			return nil, err
+	out := make([]RunState, 0, len(scanned))
+	for _, row := range scanned {
+		state := RunState{
+			Relation:  Relation(row.Relation),
+			RunID:     row.RunID,
+			Page:      row.Page,
+			Seen:      row.Seen,
+			StartedAt: row.StartedAt,
 		}
-		r.Relation = Relation(rel)
-		if finished.Valid {
-			r.FinishedAt = &finished.String
+		if row.FinishedAt.Valid {
+			state.FinishedAt = &row.FinishedAt.String
 		}
-		if failed.Valid {
-			r.Error = &failed.String
+		if row.Error.Valid {
+			state.Error = &row.Error.String
 		}
-		out = append(out, r)
+		out = append(out, state)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-// Counts tallies viewer's library; embedded counts model's vectors.
+// Counts tallies viewer's library; embedded counts model's vectors. Each
+// column is a correlated subquery, aliased so dbx can scan it by name.
 func (s *Store) Counts(ctx context.Context, viewer, model string) (Counts, error) {
 	var c Counts
-	err := s.db.QueryRowContext(ctx, `
-		SELECT
-			(SELECT count(*) FROM repo_links WHERE viewer = ?1 AND relation = 'owner'),
-			(SELECT count(*) FROM repo_links WHERE viewer = ?1 AND relation = 'star'),
-			(SELECT count(DISTINCT repo_id) FROM repo_links WHERE viewer = ?1),
-			(SELECT count(*) FROM repos WHERE enriched_at IS NOT NULL
-				AND id IN (SELECT repo_id FROM repo_links WHERE viewer = ?1)),
-			(SELECT count(*) FROM repo_embeddings WHERE model = ?2 AND chunk = 0
-				AND repo_id IN (SELECT repo_id FROM repo_links WHERE viewer = ?1))`,
-		viewer, model).Scan(&c.Owned, &c.Starred, &c.Repos, &c.Enriched, &c.Embedded)
+	err := s.builder(ctx).Select(
+		`(SELECT count(*) FROM repo_links WHERE viewer={:viewer} AND relation='owner') AS owned`,
+		`(SELECT count(*) FROM repo_links WHERE viewer={:viewer} AND relation='star') AS starred`,
+		`(SELECT count(DISTINCT repo_id) FROM repo_links WHERE viewer={:viewer}) AS repos`,
+		`(SELECT count(*) FROM repos WHERE enriched_at IS NOT NULL
+			AND id IN (SELECT repo_id FROM repo_links WHERE viewer={:viewer})) AS enriched`,
+		`(SELECT count(*) FROM repo_embeddings WHERE model={:model} AND chunk=0
+			AND repo_id IN (SELECT repo_id FROM repo_links WHERE viewer={:viewer})) AS embedded`,
+	).Bind(dbx.Params{"viewer": viewer, "model": model}).
+		Row(&c.Owned, &c.Starred, &c.Repos, &c.Enriched, &c.Embedded)
 	return c, err
 }
 
@@ -419,14 +470,16 @@ func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limi
 		order = `coalesce(l.starred_at, r.pushed_at, r.created_at) DESC, r.full_name`
 	}
 
-	q := `
-		SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
-			r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-			l.starred_at, (r.readme IS NOT NULL AND r.readme <> '')
-		FROM repo_links l JOIN repos r ON r.id = l.repo_id
-		WHERE l.viewer = ? AND l.relation = ?
-		ORDER BY ` + order + ` LIMIT ? OFFSET ?`
-	rows, err := s.db.QueryContext(ctx, q, viewer, string(rel), limit, offset)
+	// dbx quotes table and column names and binds the values. The order clause
+	// is built from a fixed switch above, never from user input.
+	query := s.builder(ctx).Select(
+		"r.id", "r.full_name", "r.description", "r.html_url", "r.language", "r.topics",
+		"r.stars", "r.forks", "r.private", "r.fork", "r.archived", "r.pushed_at",
+		"l.starred_at", "(r.readme IS NOT NULL AND r.readme <> '')",
+	).From("repo_links l").InnerJoin("repos r", dbx.NewExp("r.id = l.repo_id")).
+		Where(dbx.HashExp{"l.viewer": viewer, "l.relation": string(rel)}).
+		OrderBy(order).Limit(int64(limit)).Offset(int64(offset))
+	rows, err := query.Rows()
 	if err != nil {
 		return nil, err
 	}

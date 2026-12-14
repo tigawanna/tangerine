@@ -27,7 +27,7 @@ const appID = "com.tigawanna.tangerine"
 func init() {
 	// Typed event for the generated bindings (frontend/bindings/events).
 	application.RegisterEvent[auth.SessionInfo](auth.ChangedEvent)
-	application.RegisterEvent[reposync.Changed](reposync.ChangedEvent)
+	application.RegisterEvent[reposync.SyncProgress](reposync.SyncProgressEvent)
 }
 
 func main() {
@@ -39,9 +39,9 @@ func main() {
 	auth.OnSignedIn(authService, focusMainWindow)
 
 	// Background jobs: their own SQLite file under $XDG_DATA_HOME/Tangerine
-	// (~/.local/share/Tangerine on Linux). Register handlers with worker.Handle.
+	// (~/.local/share/Tangerine on Linux). Register job handlers with worker.RegisterJobHandler.
 	dataDir := filepath.Join(xdg.DataHome, "Tangerine")
-	jobs := worker.NewService(filepath.Join(dataDir, "jobs.db"), logger)
+	jobs := worker.NewJobQueueService(filepath.Join(dataDir, "jobs.db"), logger)
 
 	// Repo sync: crawls owned + starred repos into the Turso store
 	// (tangerine.db), fetches READMEs, embeds (stub embedder for now).
@@ -54,7 +54,8 @@ func main() {
 	gh := github.New(func(context.Context) (string, error) {
 		return authService.GithubAccessToken()
 	}, ghOpts)
-	repos := reposync.New(reposync.Deps{
+
+	repos := reposync.NewRepoSyncService(reposync.RepoSyncDeps{
 		StorePath: filepath.Join(dataDir, "tangerine.db"),
 		GitHub:    gh,
 		Embedder:  reposync.StubEmbedder{},
@@ -70,7 +71,7 @@ func main() {
 		},
 		Log: logger,
 	})
-	reposync.Register(repos, jobs)
+	reposync.RegisterRepoSyncJobs(repos, jobs)
 
 	app := application.New(application.Options{
 		Name:        "Tangerine",

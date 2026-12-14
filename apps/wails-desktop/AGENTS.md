@@ -53,15 +53,15 @@ The WebView reads the session with `Service.Session()` and the `auth:changed` ev
 
 ## Worker
 
-[`internal/worker/worker.go`](internal/worker/worker.go): one durable queue (`jobs`) in `$XDG_DATA_HOME/Tangerine/jobs.db`; `Job{Kind, Payload}` routed to handlers registered with `worker.Handle`. Handler error or panic → retry with n⁴ s backoff; 20 failures → dead letter. `worker.RetryIn(d)` gives a job back without counting an attempt (rate limits). `worker.Dedup(key)` keeps one job per key (until 24h after it ran: put a run id in keys meant to run again). 4 jobs run at once.
+[`internal/worker/worker.go`](internal/worker/worker.go): one durable queue (`jobs`) in `$XDG_DATA_HOME/Tangerine/jobs.db`; `QueuedJob{Kind, Payload}` routed to `JobHandler`s registered with `worker.RegisterJobHandler`. A handler error or panic → retry with n⁴ s backoff; 20 failures → dead letter. `worker.RetryIn(d)` gives a job back without counting an attempt (rate limits). `worker.Dedup(key)` keeps one job per key (until 24h after it ran: put a run id in keys meant to run again). `worker.MaxConcurrentJobs` (4) run at once.
 
 ## Repo sync
 
-`reposync.Service` (bound: `Start()`, `Status()`, `List(relation, limit)`, `EmbedMissing()`; event `repos:sync`, throttled to 1/s; then call `Status`). `List` reads the local store only — no GitHub call. Frontend: `data-access-layer/github/repos.ts` (query options + `subscribeToRepoSync`) and the shared `routes/_app/-components/RepoList.tsx` behind `/repos` and `/stars`. `Start` queues a crawl of the viewer's owned and starred repos, resuming an unfinished one from its last page:
+`reposync.RepoSyncService` (bound: `Start()`, `Status()`, `List(relation, limit)`, `EmbedMissing()`; event `repos:sync`, throttled to 1/s; then call `Status`). `List` reads the local store only — no GitHub call. Frontend: `data-access-layer/github/repos.ts` (query options + `subscribeToRepoSync`) and the shared `routes/_app/-components/RepoList.tsx` behind `/repos` and `/stars`. `Start` queues a crawl of the viewer's owned and starred repos, resuming an unfinished one from its last page:
 
 - `repos.list` (one job per page of 100, each queues the next): upserts `repos` + `repo_links` in one transaction, queues `repos.enrich` for repos that are new or were pushed to since their last README fetch. The last page prunes links the run didn't see (unstarred/deleted), then repos nobody links to.
 - `repos.enrich`: README via conditional GET (`If-None-Match`; 304s are free), then `repos.embed`.
-- `repos.embed`: builds the repo document (name, description, language, topics, README), skips if its hash matches the stored embedding, else calls the `Embedder`. Today that is `StubEmbedder` (`ErrEmbedderNotReady` → skipped, not failed). Plug the real one into `reposync.New` in `main.go`, then call `EmbedMissing()` once.
+- `repos.embed`: builds the repo document (name, description, language, topics, README), skips if its hash matches the stored embedding, else calls the `Embedder`. Today that is `StubEmbedder` (`ErrEmbedderNotReady` → skipped, not failed). Plug the real one into `reposync.NewRepoSyncService` in `main.go`, then call `EmbedMissing()` once.
 
 **Offline fixtures:** `pnpm github:fixtures` captures all owned repos + 300 starred + one README per unique repo into `internal/github/testdata/capture/` (git-ignored; real, possibly private repo names). `internal/github/testserver` replays them with their `Link`/`ETag`/rate-limit headers and 304s: `testserver.New(t, dir)` in Go tests, `pnpm github:mock` for a standalone server at `:9080`. `TANGERINE_GITHUB_BASE_URL` points the app's client at the mock (sets `github.Options.BaseURL` in `main.go`).
 
@@ -81,7 +81,7 @@ Root conventions apply to `frontend/` (React Compiler, `@/` imports, shadcn in `
 
 [`.github/workflows/desktop-release.yml`](../../.github/workflows/desktop-release.yml) runs on a `desktop-v*` tag on `main` (or a manual run from `main`): checks, then Linux amd64 (`gtk3`), Windows amd64 (no cgo) and a universal macOS `Tangerine.app` ([`scripts/package-macos.mjs`](../../scripts/package-macos.mjs)), then a GitHub release with `SHA256SUMS`. Repository variables `DESKTOP_API_URL` and `DESKTOP_SIGN_IN_URL` are baked in with `-ldflags -X` (`internal/auth.apiBaseURL`, `internal/auth.signInURL`). Users install with [`scripts/install.sh`](../../scripts/install.sh) (Linux/macOS) or [`scripts/install.ps1`](../../scripts/install.ps1) (Windows); the web landing page shows both commands. `build/appicon.png` is still the Wails placeholder, so the macOS/Windows icons are too; the Linux installer uses `apps/web/public/icon.png`.
 
-Go: exported methods on a bound service are callable from the WebView. Use package functions (like `auth.OnSignedIn`, `worker.Handle`) for Go-only wiring. Never log tokens, codes or verifiers.
+Go: exported methods on a bound service are callable from the WebView. Use package functions (like `auth.OnSignedIn`, `worker.RegisterJobHandler`) for Go-only wiring. Never log tokens, codes or verifiers.
 
 # User's QOL
 Comment for the learner. The user knows the frontend well but is learning Go and Wails. Add 1–2 line comments that teach, not restate code — err on the side of more when they're informative.

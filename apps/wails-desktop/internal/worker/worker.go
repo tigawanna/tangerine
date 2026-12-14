@@ -6,11 +6,11 @@
 // failure. The main app data (repos, embeddings for RAG) is meant to live in a
 // separate Turso database (package store).
 //
-// Register a handler per Kind with Handle before the service starts, e.g. in
-// main.go (package reposync registers the repo sync's):
+// Register a JobHandler per Kind with RegisterJobHandler before the service
+// starts, e.g. in main.go (package reposync registers the repo sync's):
 //
-//	jobs := worker.NewService(path, logger)
-//	worker.Handle(jobs, "repo.sync", func(ctx context.Context, job worker.Job) error { ... })
+//	jobs := worker.NewJobQueueService(path, logger)
+//	worker.RegisterJobHandler(jobs, "repo.sync", func(ctx context.Context, job worker.QueuedJob) error { ... })
 package worker
 
 import (
@@ -33,24 +33,24 @@ import (
 // QueueName is the single queue every job goes through; Kind routes it.
 const QueueName = "jobs"
 
-// Job is one message on the queue.
-type Job struct {
+// QueuedJob is one message on the queue.
+type QueuedJob struct {
 	Kind    string          `json:"kind"`
 	Payload json.RawMessage `json:"payload"`
 }
 
-// Handler processes one job. Return nil when done; an error (or a panic)
+// JobHandler processes one job. Return nil when done; an error (or a panic)
 // retries it later, and after repeated failures the queue keeps it as dead.
-type Handler func(ctx context.Context, job Job) error
+type JobHandler func(ctx context.Context, job QueuedJob) error
 
-// Service owns the queue database and the consume loop. It is a Wails
+// JobQueueService owns the queue database and the consume loop. It is a Wails
 // service for its lifecycle only: it binds no methods to the WebView yet.
-type Service struct {
+type JobQueueService struct {
 	path string
 	log  *slog.Logger
 
 	mu       sync.RWMutex
-	handlers map[string]Handler
+	handlers map[string]JobHandler
 
 	db     *sql.DB
 	q      *queue.Queue
@@ -58,18 +58,18 @@ type Service struct {
 	done   chan struct{}
 }
 
-// NewService prepares a worker whose queue lives at path. Nothing opens until
+// NewJobQueueService prepares a worker whose queue lives at path. Nothing opens until
 // the app starts.
-func NewService(path string, log *slog.Logger) *Service {
-	return &Service{path: path, log: log.With("component", "worker"), handlers: map[string]Handler{}}
+func NewJobQueueService(path string, log *slog.Logger) *JobQueueService {
+	return &JobQueueService{path: path, log: log.With("component", "worker"), handlers: map[string]JobHandler{}}
 }
 
-// Handle registers h for kind. A function, not a method, so Wails does not
-// try to bind it.
-func Handle(s *Service, kind string, h Handler) {
+// RegisterJobHandler registers handler for kind. A function, not a method, so
+// Wails does not try to bind it to the WebView.
+func RegisterJobHandler(s *JobQueueService, kind string, handler JobHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.handlers[kind] = h
+	s.handlers[kind] = handler
 }
 
 // Option tunes Enqueue: Dedup, Delay.
@@ -83,7 +83,7 @@ func Dedup(key string) Option { return queue.Dedup(key) }
 // Delay holds a job back for d.
 func Delay(d time.Duration) Option { return queue.Delay(d) }
 
-// RetryIn, returned by a Handler, gives the job back to run again after d
+// RetryIn, returned by a JobHandler, gives the job back to run again after d
 // without counting it as a failed attempt: for a service that asks us to
 // wait (GitHub rate limits).
 func RetryIn(d time.Duration) error {
@@ -93,8 +93,8 @@ func RetryIn(d time.Duration) error {
 	return queue.RetryIn(d)
 }
 
-// Workers is how many jobs run at once.
-const Workers = 4
+// MaxConcurrentJobs is how many queued jobs may run at once.
+const MaxConcurrentJobs = 4
 
 // Stats is the queue's backlog.
 type Stats struct {
@@ -105,7 +105,7 @@ type Stats struct {
 }
 
 // QueueStats reports the backlog.
-func QueueStats(ctx context.Context, s *Service) (Stats, error) {
+func QueueStats(ctx context.Context, s *JobQueueService) (Stats, error) {
 	if s.q == nil {
 		return Stats{}, errors.New("worker: not started")
 	}
@@ -124,7 +124,7 @@ func QueueStats(ctx context.Context, s *Service) (Stats, error) {
 }
 
 // Enqueue publishes a job. The message is on disk when it returns.
-func Enqueue(ctx context.Context, s *Service, kind string, payload any, opts ...Option) error {
+func Enqueue(ctx context.Context, s *JobQueueService, kind string, payload any, opts ...Option) error {
 	if s.q == nil {
 		return errors.New("worker: not started")
 	}
@@ -132,7 +132,7 @@ func Enqueue(ctx context.Context, s *Service, kind string, payload any, opts ...
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(Job{Kind: kind, Payload: raw})
+	body, err := json.Marshal(QueuedJob{Kind: kind, Payload: raw})
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func Enqueue(ctx context.Context, s *Service, kind string, payload any, opts ...
 }
 
 // ServiceStartup opens the queue database and starts consuming.
-func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+func (s *JobQueueService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
@@ -160,7 +160,7 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	s.done = make(chan struct{})
 	go func() {
 		defer close(s.done)
-		err := q.Consume(runCtx, s.dispatch, queue.Workers(Workers))
+		err := q.Consume(runCtx, s.dispatchQueuedJob, queue.Workers(MaxConcurrentJobs))
 		if err != nil && !errors.Is(err, context.Canceled) {
 			s.log.Error("consume stopped", "error", err)
 		}
@@ -170,7 +170,7 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 // ServiceShutdown stops consuming and closes the database.
-func (s *Service) ServiceShutdown() error {
+func (s *JobQueueService) ServiceShutdown() error {
 	if s.cancel != nil {
 		s.cancel()
 		<-s.done
@@ -181,18 +181,18 @@ func (s *Service) ServiceShutdown() error {
 	return nil
 }
 
-func (s *Service) dispatch(ctx context.Context, m *queue.Message) error {
-	var job Job
-	if err := json.Unmarshal(m.Body, &job); err != nil {
+func (s *JobQueueService) dispatchQueuedJob(ctx context.Context, m *queue.Message) error {
+	var queuedJob QueuedJob
+	if err := json.Unmarshal(m.Body, &queuedJob); err != nil {
 		s.log.Error("dropping malformed job", "id", m.ID, "error", err)
 		return nil // A retry cannot fix a bad body.
 	}
 	s.mu.RLock()
-	h, ok := s.handlers[job.Kind]
+	handler, ok := s.handlers[queuedJob.Kind]
 	s.mu.RUnlock()
 	if !ok {
-		s.log.Warn("no handler for job; will retry", "id", m.ID, "kind", job.Kind)
-		return fmt.Errorf("worker: no handler for %q", job.Kind)
+		s.log.Warn("no job handler registered; will retry", "id", m.ID, "kind", queuedJob.Kind)
+		return fmt.Errorf("worker: no job handler for %q", queuedJob.Kind)
 	}
-	return h(ctx, job)
+	return handler(ctx, queuedJob)
 }

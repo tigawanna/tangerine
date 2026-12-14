@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   type ListedRepo,
   type RepoRelation,
-  type Status,
+  type RepoSyncStatus,
   useRepoList,
   useSyncRepos,
   useSyncStatus,
@@ -67,7 +67,7 @@ function SyncBanner({
   error,
   syncError,
 }: {
-  status: Status | undefined;
+  status: RepoSyncStatus | undefined;
   error: string | null;
   syncError: string | null;
 }) {

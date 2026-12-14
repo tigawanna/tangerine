@@ -1,7 +1,7 @@
 import { ReposSync } from "@bindings/events";
 import {
-  Service as ReposyncService,
-  type Status,
+  RepoSyncService,
+  type RepoSyncStatus,
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/reposync";
 import type { ListedRepo } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/store";
 import {
@@ -13,14 +13,14 @@ import {
 } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
 
-export type { ListedRepo, Status };
+export type { ListedRepo, RepoSyncStatus };
 
 /** The two relations the sync crawls. Both are read from the local store. */
 export type RepoRelation = "owner" | "star";
 
 export const syncStatusQueryOptions = queryOptions({
   queryKey: ["repos", "status"],
-  queryFn: () => ReposyncService.Status(),
+  queryFn: () => RepoSyncService.Status(),
   // Go emits repos:sync while jobs run; between events this is cheap anyway.
   staleTime: 2_000,
 });
@@ -29,7 +29,7 @@ export const syncStatusQueryOptions = queryOptions({
 export function repoListQueryOptions(relation: RepoRelation) {
   return queryOptions({
     queryKey: ["repos", "list", relation],
-    queryFn: () => ReposyncService.List(relation, 500),
+    queryFn: () => RepoSyncService.List(relation, 500),
     staleTime: 30_000,
   });
 }
@@ -49,7 +49,7 @@ export function subscribeToRepoSync(queryClient: QueryClient): () => void {
 export function useSyncRepos() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => ReposyncService.Start(),
+    mutationFn: () => RepoSyncService.Start(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
   });
 }
