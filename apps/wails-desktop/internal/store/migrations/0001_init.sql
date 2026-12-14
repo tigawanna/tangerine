@@ -59,7 +59,7 @@ CREATE TABLE repo_embeddings (
 	PRIMARY KEY (repo_id, model, chunk)
 );
 
-CREATE TABLE sync_state (
+CREATE TABLE ingest_progress (
 	viewer      TEXT NOT NULL,
 	relation    TEXT NOT NULL,
 	run_id      TEXT NOT NULL,

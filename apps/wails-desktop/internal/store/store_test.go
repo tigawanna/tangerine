@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,63 +17,17 @@ func TestOpenMigratesOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var version int
-		if err := db.DB().QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
-			t.Fatal(err)
-		}
-		if version != 2 {
-			t.Fatalf("user_version = %d, want 2", version)
-		}
-		// goose records what it applied in its own table; user_version is
-		// only mirrored for older builds.
 		var gooseVersion int
 		if err := db.DB().QueryRowContext(ctx,
 			`SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1`).Scan(&gooseVersion); err != nil {
 			t.Fatal(err)
 		}
-		if gooseVersion != 2 {
-			t.Fatalf("goose version = %d, want 2", gooseVersion)
+		if gooseVersion != 1 {
+			t.Fatalf("goose version = %d, want 1", gooseVersion)
 		}
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-// A database migrated by the old PRAGMA user_version runner must be adopted
-// by goose, not migrated again (which would fail on "table already exists").
-func TestOpenAdoptsLegacyUserVersion(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "legacy.db")
-
-	raw, err := sql.Open("turso", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The old runner's end state: migrations applied, user_version = 2, no
-	// goose bookkeeping. The tables only need to exist for the adoption.
-	if _, err := raw.ExecContext(ctx, `CREATE TABLE repos (id INTEGER PRIMARY KEY)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.ExecContext(ctx, `PRAGMA user_version = 2`); err != nil {
-		t.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := Open(ctx, path)
-	if err != nil {
-		t.Fatalf("Open legacy database: %v", err)
-	}
-	defer db.Close()
-	var gooseVersion int
-	if err := db.DB().QueryRowContext(ctx,
-		`SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1`).Scan(&gooseVersion); err != nil {
-		t.Fatal(err)
-	}
-	if gooseVersion != 2 {
-		t.Fatalf("goose version = %d, want adopted 2", gooseVersion)
 	}
 }
 

@@ -40,73 +40,8 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("store: goose: %w", err)
 	}
-	if err := adoptLegacyUserVersion(ctx, db, provider); err != nil {
-		return err
-	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("store: migrate: %w", err)
-	}
-	// Keep PRAGMA user_version in step with goose. It is no longer how this
-	// build migrates, but older builds read it to refuse a newer database
-	// instead of running against a schema they do not know.
-	return syncLegacyUserVersion(ctx, db, provider)
-}
-
-// adoptLegacyUserVersion hands a database migrated by the old PRAGMA
-// user_version runner over to goose without re-running its migrations.
-//
-// Old databases have user_version = N and no goose_db_version table. goose
-// starts at 0, so it would try to apply 0001 again and fail on "table already
-// exists". Marking 1..N as applied in goose's table makes its first Up a no-op
-// for those files.
-func adoptLegacyUserVersion(ctx context.Context, db *sql.DB, provider *goose.Provider) error {
-	var userVersion int64
-	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&userVersion); err != nil {
-		return fmt.Errorf("store: read user_version: %w", err)
-	}
-	if userVersion == 0 {
-		return nil // fresh database: goose applies everything
-	}
-	// Old builds refused a database newer than their migrations; keep that
-	// protection so a downgraded app cannot silently use a newer schema.
-	sources := provider.ListSources()
-	if len(sources) == 0 {
-		return fmt.Errorf("store: no migrations embedded")
-	}
-	latest := sources[len(sources)-1].Version
-	if userVersion > latest {
-		return fmt.Errorf("store: database version %d is newer than %d migrations", userVersion, latest)
-	}
-	// GetDBVersion creates goose_db_version (seeding version 0) when missing.
-	current, err := provider.GetDBVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("store: goose version: %w", err)
-	}
-	if current != 0 {
-		return nil // already handed over (or mid-way): leave it to goose
-	}
-	for version := int64(1); version <= userVersion; version++ {
-		if _, err := db.ExecContext(ctx,
-			`INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, ?)`,
-			version, true,
-		); err != nil {
-			return fmt.Errorf("store: adopt migration %d: %w", version, err)
-		}
-	}
-	return nil
-}
-
-// syncLegacyUserVersion mirrors goose's latest applied version into
-// PRAGMA user_version, the number older builds read.
-func syncLegacyUserVersion(ctx context.Context, db *sql.DB, provider *goose.Provider) error {
-	version, err := provider.GetDBVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("store: goose version: %w", err)
-	}
-	// PRAGMA does not accept a bound parameter; version is an int64 that
-	// came from goose, never from user input.
-	if _, err := db.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version)); err != nil {
-		return fmt.Errorf("store: write user_version: %w", err)
 	}
 	return nil
 }
