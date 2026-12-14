@@ -1,9 +1,10 @@
--- Tangerine's local store, applied as one migration (PRAGMA user_version = 1).
+-- Tangerine's local store, applied as one migration.
 -- One file per migration: real SQL gets syntax highlighting, formatting and
--- diffs, instead of living inside a Go raw string. The loader splits on
--- semicolons (but not inside comments or strings), so terminate each
--- statement with one on its own line.
+-- diffs, instead of living inside a Go raw string. goose reads its Up
+-- annotation and splits statements itself, so terminate each statement with a
+-- semicolon.
 
+-- +goose Up
 CREATE TABLE repos (
 	id            INTEGER PRIMARY KEY, -- GitHub repo id
 	node_id       TEXT NOT NULL,

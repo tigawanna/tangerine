@@ -2,11 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
-	"strings"
+	"io/fs"
 
-	"github.com/pocketbase/dbx"
+	"github.com/pressly/goose/v3"
 )
 
 // migrationsFS embeds every *.sql file in migrations/ into the binary.
@@ -19,115 +20,93 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// migration is one numbered file, e.g. migrations/0001_init.sql.
-type migration struct {
-	name   string // for error messages only
-	script string // the file's SQL
-}
-
-// loadMigrations reads the embedded files in filename order. ReadDir returns
-// entries sorted by name, so 0001 runs before 0002 etc.; a file's position in
-// the slice is its PRAGMA user_version number.
-func loadMigrations() ([]migration, error) {
-	entries, err := migrationsFS.ReadDir("migrations")
+// migrate brings the schema up to date with goose. goose keeps its own
+// goose_db_version table, understands the -- +goose Up annotations in the SQL
+// files, and runs each migration in a transaction.
+//
+// It runs before the store is wrapped for queries, on the plain *sql.DB: the
+// driver (Turso here, liustack/sqlite in the worker) is any database/sql
+// driver, and goose does not need to know which one beyond the SQL dialect.
+func migrate(ctx context.Context, db *sql.DB) error {
+	// The embedded files live under migrations/; fs.Sub re-roots the FS so
+	// goose sees 0001_init.sql at the top level instead of migrations/0001...
+	migrations, err := fs.Sub(migrationsFS, "migrations")
 	if err != nil {
-		return nil, fmt.Errorf("store: read migrations: %w", err)
+		return fmt.Errorf("store: migrations: %w", err)
 	}
-	var files []migration
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
-			continue
-		}
-		name := "migrations/" + entry.Name()
-		script, err := migrationsFS.ReadFile(name)
-		if err != nil {
-			return nil, fmt.Errorf("store: read %s: %w", name, err)
-		}
-		files = append(files, migration{name: name, script: string(script)})
-	}
-	return files, nil
-}
-
-// migrate brings the schema up to date. user_version records how many files
-// have run, so each migration runs exactly once and a restart resumes safely.
-func migrate(ctx context.Context, db *dbx.DB) error {
-	files, err := loadMigrations()
+	// DialectTurso is goose's SQLite dialect with Turso's quirks. The worker's
+	// liustack driver would use DialectSQLite3: both speak SQLite.
+	provider, err := goose.NewProvider(goose.DialectTurso, db, migrations)
 	if err != nil {
+		return fmt.Errorf("store: goose: %w", err)
+	}
+	if err := adoptLegacyUserVersion(ctx, db, provider); err != nil {
 		return err
 	}
-	builder := db.WithContext(ctx) // a cancelled caller stops its queries
-	var version int
-	if err := builder.NewQuery(`PRAGMA user_version`).Row(&version); err != nil {
-		return fmt.Errorf("store: read version: %w", err)
+	if _, err := provider.Up(ctx); err != nil {
+		return fmt.Errorf("store: migrate: %w", err)
 	}
-	if version > len(files) {
-		return fmt.Errorf("store: database version %d is newer than %d migrations", version, len(files))
+	// Keep PRAGMA user_version in step with goose. It is no longer how this
+	// build migrates, but older builds read it to refuse a newer database
+	// instead of running against a schema they do not know.
+	return syncLegacyUserVersion(ctx, db, provider)
+}
+
+// adoptLegacyUserVersion hands a database migrated by the old PRAGMA
+// user_version runner over to goose without re-running its migrations.
+//
+// Old databases have user_version = N and no goose_db_version table. goose
+// starts at 0, so it would try to apply 0001 again and fail on "table already
+// exists". Marking 1..N as applied in goose's table makes its first Up a no-op
+// for those files.
+func adoptLegacyUserVersion(ctx context.Context, db *sql.DB, provider *goose.Provider) error {
+	var userVersion int64
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&userVersion); err != nil {
+		return fmt.Errorf("store: read user_version: %w", err)
 	}
-	for i := version; i < len(files); i++ {
-		// One transaction per file: a failure leaves neither half-applied
-		// tables nor a bumped version behind.
-		tx, err := builder.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("store: migrate: %w", err)
-		}
-		for _, stmt := range splitStatements(files[i].script) {
-			if _, err := tx.NewQuery(stmt).Execute(); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("store: %s: %w", files[i].name, err)
-			}
-		}
-		// SQLite will not bind a value into PRAGMA, so the version is the
-		// only bit of SQL still formatted from a Go value — and it is an int.
-		if _, err := tx.NewQuery(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)).Execute(); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("store: %s: set version: %w", files[i].name, err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("store: %s: commit: %w", files[i].name, err)
+	if userVersion == 0 {
+		return nil // fresh database: goose applies everything
+	}
+	// Old builds refused a database newer than their migrations; keep that
+	// protection so a downgraded app cannot silently use a newer schema.
+	sources := provider.ListSources()
+	if len(sources) == 0 {
+		return fmt.Errorf("store: no migrations embedded")
+	}
+	latest := sources[len(sources)-1].Version
+	if userVersion > latest {
+		return fmt.Errorf("store: database version %d is newer than %d migrations", userVersion, latest)
+	}
+	// GetDBVersion creates goose_db_version (seeding version 0) when missing.
+	current, err := provider.GetDBVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("store: goose version: %w", err)
+	}
+	if current != 0 {
+		return nil // already handed over (or mid-way): leave it to goose
+	}
+	for version := int64(1); version <= userVersion; version++ {
+		if _, err := db.ExecContext(ctx,
+			`INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, ?)`,
+			version, true,
+		); err != nil {
+			return fmt.Errorf("store: adopt migration %d: %w", version, err)
 		}
 	}
 	return nil
 }
 
-// splitStatements splits a migration file into statements. A ";" only counts
-// as a separator outside -- comments and quoted strings, so a SQL file can
-// freely explain itself in comments (which now contain semicolons of their
-// own) without the loader mistaking prose for SQL.
-func splitStatements(script string) []string {
-	var out []string
-	start := 0
-	inString := false
-	for i := 0; i < len(script); {
-		switch {
-		case inString:
-			// SQL escapes a quote inside a string by doubling it.
-			if script[i] == '\'' {
-				if i+1 < len(script) && script[i+1] == '\'' {
-					i += 2
-					continue
-				}
-				inString = false
-			}
-			i++
-		case script[i] == '\'':
-			inString = true
-			i++
-		case script[i] == '-' && i+1 < len(script) && script[i+1] == '-':
-			for i < len(script) && script[i] != '\n' { // skip to the line end
-				i++
-			}
-		case script[i] == ';':
-			if stmt := strings.TrimSpace(script[start:i]); stmt != "" {
-				out = append(out, stmt)
-			}
-			i++
-			start = i
-		default:
-			i++
-		}
+// syncLegacyUserVersion mirrors goose's latest applied version into
+// PRAGMA user_version, the number older builds read.
+func syncLegacyUserVersion(ctx context.Context, db *sql.DB, provider *goose.Provider) error {
+	version, err := provider.GetDBVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("store: goose version: %w", err)
 	}
-	if stmt := strings.TrimSpace(script[start:]); stmt != "" {
-		out = append(out, stmt)
+	// PRAGMA does not accept a bound parameter; version is an int64 that
+	// came from goose, never from user input.
+	if _, err := db.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version)); err != nil {
+		return fmt.Errorf("store: write user_version: %w", err)
 	}
-	return out
+	return nil
 }

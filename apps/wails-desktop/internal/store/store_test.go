@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -24,9 +25,56 @@ func TestOpenMigratesOnce(t *testing.T) {
 		if version != 2 {
 			t.Fatalf("user_version = %d, want 2", version)
 		}
+		// goose records what it applied in its own table; user_version is
+		// only mirrored for older builds.
+		var gooseVersion int
+		if err := db.DB().QueryRowContext(ctx,
+			`SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1`).Scan(&gooseVersion); err != nil {
+			t.Fatal(err)
+		}
+		if gooseVersion != 2 {
+			t.Fatalf("goose version = %d, want 2", gooseVersion)
+		}
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A database migrated by the old PRAGMA user_version runner must be adopted
+// by goose, not migrated again (which would fail on "table already exists").
+func TestOpenAdoptsLegacyUserVersion(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.db")
+
+	raw, err := sql.Open("turso", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old runner's end state: migrations applied, user_version = 2, no
+	// goose bookkeeping. The tables only need to exist for the adoption.
+	if _, err := raw.ExecContext(ctx, `CREATE TABLE repos (id INTEGER PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `PRAGMA user_version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open legacy database: %v", err)
+	}
+	defer db.Close()
+	var gooseVersion int
+	if err := db.DB().QueryRowContext(ctx,
+		`SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1`).Scan(&gooseVersion); err != nil {
+		t.Fatal(err)
+	}
+	if gooseVersion != 2 {
+		t.Fatalf("goose version = %d, want adopted 2", gooseVersion)
 	}
 }
 
@@ -135,5 +183,64 @@ func TestListReposOrdersByRelation(t *testing.T) {
 	}
 	if len(stars) != 2 || stars[0].FullName != "o/old" {
 		t.Fatalf("starred order = %+v, want most recently starred first", stars)
+	}
+}
+
+// RepoCounts uses repeated named parameters, which sqlc renders as ?1/?2.
+// This pins that the Turso driver understands numbered placeholders.
+func TestRepoCounts(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	if err := db.StartIngestRun(ctx, viewer, Owner, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	items := []Listed{
+		{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}},
+		{Repo: github.Repo{ID: 2, FullName: "o/b", Owner: github.Owner{Login: "o"}}},
+	}
+	if _, err := db.SaveIngestPage(ctx, viewer, Owner, "r1", 1, items); err != nil {
+		t.Fatal(err)
+	}
+	counts, err := db.RepoCounts(ctx, viewer, "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts.Owned != 2 || counts.Repos != 2 || counts.Starred != 0 {
+		t.Fatalf("counts = %+v, want 2 owned/2 repos/0 starred", counts)
+	}
+}
+
+// SaveEmbedding goes through Turso's vector32(); make sure a vector survives
+// the round trip and that a repo without one is reported as missing.
+func TestSaveEmbedding(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	vector := make([]float32, EmbeddingDims)
+	vector[0] = 1
+	if err := db.SaveEmbedding(ctx, 1, "model", 0, "hash1", vector); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := db.EmbeddingHash(ctx, 1, "model")
+	if err != nil || hash != "hash1" {
+		t.Fatalf("EmbeddingHash = %q, %v; want hash1", hash, err)
+	}
+	missing, err := db.ReposWithoutEmbedding(ctx, "model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No repos rows exist, so only the embedding itself is checked here.
+	if len(missing) != 0 {
+		t.Fatalf("ReposWithoutEmbedding = %v, want none", missing)
 	}
 }

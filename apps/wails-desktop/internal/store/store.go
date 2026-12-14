@@ -15,9 +15,8 @@
 //	ingest_progress per (viewer, relation): the crawl's run and page, so a
 //	                crawl resumes after a restart and prunes only once done.
 //
-// Queries use dbx (github.com/pocketbase/dbx), the same builder as the desktop
-// app in Crafted: it binds values as parameters and reads like SQL clauses
-// chained in Go, instead of a pile of "?" and positional arguments.
+// SQL lives in migrations/ and queries/; sqlc generates the typed Go in
+// storegen/. The store only adds the domain logic around those queries.
 package store
 
 import (
@@ -27,7 +26,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/pocketbase/dbx"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store/storegen"
 	_ "turso.tech/database/tursogo" // registers the "turso" driver
 )
 
@@ -35,9 +34,10 @@ import (
 // 768, as in apps/deno-desktop. Another width needs a migration.
 const EmbeddingDims = 768
 
-// Store wraps the database.
+// Store wraps the database and its generated queries.
 type Store struct {
-	db *dbx.DB
+	db *sql.DB
+	q  *storegen.Queries
 }
 
 // Open opens (creating if needed) the database at path and migrates it.
@@ -52,25 +52,17 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// One writer: keeps the worker's goroutines from tripping over each
 	// other's transactions. Reads are fast enough at this size.
 	sqlDB.SetMaxOpenConns(1)
-	// dbx wraps the same pool (no second connection). "sqlite" picks its
-	// SQLite dialect; Turso speaks SQLite, but dbx doesn't know the driver
-	// name "turso".
-	db := dbx.NewFromDB(sqlDB, "sqlite")
-	if err := migrate(ctx, db); err != nil {
-		_ = db.Close()
+	// Migrate on the raw pool: goose only needs database/sql, so the same
+	// runner works for Turso here and liustack/sqlite in the worker.
+	if err := migrate(ctx, sqlDB); err != nil {
+		_ = sqlDB.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: sqlDB, q: storegen.New(sqlDB)}, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
 // DB is the raw handle, for anything this package does not wrap yet.
-func (s *Store) DB() *sql.DB { return s.db.DB() }
-
-// builder returns the query builder bound to ctx, so a cancelled caller stops
-// its queries. Lowercase on purpose: Wails only binds exported methods.
-func (s *Store) builder(ctx context.Context) *dbx.DB {
-	return s.db.WithContext(ctx)
-}
+func (s *Store) DB() *sql.DB { return s.db }
