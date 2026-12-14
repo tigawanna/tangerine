@@ -65,13 +65,6 @@ export function RepoDetailPage({ fullName }: { fullName: string }) {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-7 pb-12" data-test="repo-detail">
-      <div>
-        <Button type="button" variant="ghost" size="sm" onClick={back} data-test="repo-detail-back">
-          <ArrowLeft className="size-4" aria-hidden />
-          Starred
-        </Button>
-      </div>
-
       <header className="flex flex-col gap-4 border-b border-base-content/10 pb-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">

@@ -87,10 +87,15 @@ SELECT
 
 -- Three list variants instead of a dynamic ORDER BY: the relation picks the
 -- query, so the sort column is part of the SQL sqlc type-checks.
+-- viewer_starred/viewer_owns come from the viewer's other link rows: the card
+-- uses them to show star/delete actions, and they stay correct when a repo is
+-- both owned and starred.
 -- name: ListReposOwned :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'star') AS viewer_starred,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'owner') AS viewer_owns
 FROM repo_links l
 JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
@@ -100,7 +105,9 @@ LIMIT ? OFFSET ?;
 -- name: ListReposStarred :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'star') AS viewer_starred,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'owner') AS viewer_owns
 FROM repo_links l
 JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
@@ -112,7 +119,9 @@ LIMIT ? OFFSET ?;
 -- name: ListReposByFullName :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'star') AS viewer_starred,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'owner') AS viewer_owns
 FROM repo_links l
 JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
@@ -133,3 +142,28 @@ SELECT
 FROM repos r
 WHERE r.full_name = sqlc.arg(full_name)
 	AND EXISTS (SELECT 1 FROM repo_links l WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer));
+
+-- name: RepoIDByFullName :one
+SELECT id FROM repos WHERE full_name = ?;
+
+-- name: UpsertManualStarLink :exec
+-- Mirrors a star/unstar the user just did on GitHub. run_id 'manual' is not a
+-- crawl, so the next full crawl of the star relation reconciles (or prunes) it.
+INSERT INTO repo_links (viewer, repo_id, relation, starred_at, run_id)
+VALUES (?, ?, 'star', ?, 'manual')
+ON CONFLICT(viewer, repo_id, relation) DO UPDATE SET
+	starred_at = excluded.starred_at,
+	run_id = excluded.run_id;
+
+-- name: DeleteStarLink :exec
+DELETE FROM repo_links
+WHERE viewer = ? AND repo_id = ? AND relation = 'star';
+
+-- name: DeleteRepoEmbeddingsByID :exec
+DELETE FROM repo_embeddings WHERE repo_id = ?;
+
+-- name: DeleteRepoLinksByID :exec
+DELETE FROM repo_links WHERE repo_id = ?;
+
+-- name: DeleteRepoByID :exec
+DELETE FROM repos WHERE id = ?;

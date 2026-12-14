@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SearchPending } from "@/components/search-pending";
 import {
   type SearchRelation,
   type SearchedRepo,
@@ -33,6 +34,9 @@ export function GlobalSearch() {
   const results = useSearchRepos(debouncedQuery, relation);
   const hits = results.data ?? [];
   const navigate = useNavigate();
+  // Keep the previous hits on screen while the next query embeds: the spinner
+  // is what tells the user those hits are not the latest yet.
+  const pending = query.trim() !== "" && (query !== debouncedQuery || results.isFetching);
 
   useHotkeys([{ hotkey: "Mod+K", callback: () => setOpen(true) }], {
     ignoreDefaultPrevented: true,
@@ -105,10 +109,12 @@ export function GlobalSearch() {
               data-test="global-search-input"
             />
             <RelationFilter value={relation} onChange={setRelation} testId="global-search-filter" />
+            <SearchPending active={pending} />
           </div>
           <RepoSearchResults
             hits={hits}
-            isPending={results.isPending || results.isFetching}
+            isPending={results.isPending}
+            isFetching={results.isFetching}
             error={results.error ? String(results.error) : null}
             query={query}
             activeIndex={activeIndex}

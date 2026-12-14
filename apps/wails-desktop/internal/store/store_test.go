@@ -445,3 +445,49 @@ func TestSearchRepos(t *testing.T) {
 		t.Fatal("short query vector should fail")
 	}
 }
+
+// A manual star mirrors to both relations, and a deleted repo leaves no rows.
+func TestSetRepoStarredAndDeleteRepo(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	items := []Listed{{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}}}
+	if _, err := db.SaveLatestRepos(ctx, viewer, Owner, "run1", items); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetRepoStarred(ctx, viewer, "o/a", true); err != nil {
+		t.Fatal(err)
+	}
+
+	owned, err := db.ListRepos(ctx, viewer, Owner, 10, 0)
+	if err != nil || len(owned) != 1 || !owned[0].ViewerOwns || !owned[0].ViewerStarred {
+		t.Fatalf("owned = %+v, %v; want one repo owned and starred", owned, err)
+	}
+	starred, err := db.ListRepos(ctx, viewer, Star, 10, 0)
+	if err != nil || len(starred) != 1 || starred[0].FullName != "o/a" {
+		t.Fatalf("starred = %+v, %v; want o/a", starred, err)
+	}
+
+	if err := db.SetRepoStarred(ctx, viewer, "o/a", false); err != nil {
+		t.Fatal(err)
+	}
+	if starred, err = db.ListRepos(ctx, viewer, Star, 10, 0); err != nil || len(starred) != 0 {
+		t.Fatalf("starred after unstar = %+v, %v; want none", starred, err)
+	}
+
+	if err := db.DeleteRepo(ctx, "o/a"); err != nil {
+		t.Fatal(err)
+	}
+	if owned, err = db.ListRepos(ctx, viewer, Owner, 10, 0); err != nil || len(owned) != 0 {
+		t.Fatalf("owned after delete = %+v, %v; want none", owned, err)
+	}
+	// Deleting again is a no-op, not an error: the caller already succeeded.
+	if err := db.DeleteRepo(ctx, "o/a"); err != nil {
+		t.Fatalf("second delete = %v, want nil", err)
+	}
+}

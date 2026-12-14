@@ -20,6 +20,16 @@ import * as store$0 from "../store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * DeleteRepo deletes fullName on GitHub (only the owner can), then drops it
+ * from the local store. A token without delete_repo comes back as a result
+ * flag instead of an error, so the card can explain "sign out and back in".
+ * Bound to the WebView: window.go...RepoIngestService.DeleteRepo.
+ */
+export function DeleteRepo(fullName: string): $CancellablePromise<$models.DeleteRepoResult> {
+    return $Call.ByID(3608057274, fullName);
+}
+
+/**
  * Detail returns one stored repo with its README and metadata for the detail
  * page, looked up by "owner/name". A local store read like List: no GitHub request.
  */
@@ -83,6 +93,15 @@ export function Related(id: number, limit: number): $CancellablePromise<store$0.
  */
 export function Search(query: string, relation: string, limit: number): $CancellablePromise<store$0.SearchedRepo[] | null> {
     return $Call.ByID(3783332109, query, relation, limit);
+}
+
+/**
+ * SetStarred stars or unstars fullName on GitHub, then mirrors it in the local
+ * store so lists and counts update without waiting for the next crawl. Bound to
+ * the WebView: window.go...RepoIngestService.SetStarred.
+ */
+export function SetStarred(fullName: string, starred: boolean): $CancellablePromise<void> {
+    return $Call.ByID(863955530, fullName, starred);
 }
 
 /**

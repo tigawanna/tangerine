@@ -6,6 +6,8 @@ import { RepoListItem } from "../RepoListItem";
 type RepoSearchResultsProps = {
   hits: SearchedRepo[];
   isPending: boolean;
+  /** A newer query is embedding; keep the previous hits visible meanwhile. */
+  isFetching?: boolean;
   error: string | null;
   query: string;
   /** Row the palette's arrow keys point at; -1 when nothing is active. */
@@ -23,6 +25,7 @@ type RepoSearchResultsProps = {
 export function RepoSearchResults({
   hits,
   isPending,
+  isFetching = false,
   error,
   query,
   activeIndex = -1,
@@ -42,7 +45,9 @@ export function RepoSearchResults({
       </p>
     );
   }
-  if (isPending && hits.length === 0) {
+  // keepPreviousData swaps in the last hits while the next query embeds, so
+  // only show the spinner when there is nothing to keep.
+  if ((isPending || isFetching) && hits.length === 0) {
     return (
       <p className="flex items-center gap-2 px-3 py-4 text-sm text-base-content/60" role="status">
         <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -61,7 +66,8 @@ export function RepoSearchResults({
     <ul
       role="listbox"
       aria-label="Search results"
-      className={cn("flex flex-col", className)}
+      aria-busy={isFetching}
+      className={cn("flex flex-col transition-opacity", isFetching && "opacity-60", className)}
       data-test="repo-search-results"
     >
       {hits.map((hit, index) => (
@@ -69,7 +75,6 @@ export function RepoSearchResults({
           <RepoListItem
             repo={hit.repo}
             similarity={hit.similarity}
-            compact
             active={index === activeIndex}
             onMouseMove={() => onActiveIndexChange?.(index)}
             onOpenDetails={() => onSelect(hit)}

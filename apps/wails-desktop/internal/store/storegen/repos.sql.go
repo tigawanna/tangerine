@@ -10,6 +10,48 @@ import (
 	"database/sql"
 )
 
+const deleteRepoByID = `-- name: DeleteRepoByID :exec
+DELETE FROM repos WHERE id = ?
+`
+
+func (q *Queries) DeleteRepoByID(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteRepoByID, id)
+	return err
+}
+
+const deleteRepoEmbeddingsByID = `-- name: DeleteRepoEmbeddingsByID :exec
+DELETE FROM repo_embeddings WHERE repo_id = ?
+`
+
+func (q *Queries) DeleteRepoEmbeddingsByID(ctx context.Context, repoID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteRepoEmbeddingsByID, repoID)
+	return err
+}
+
+const deleteRepoLinksByID = `-- name: DeleteRepoLinksByID :exec
+DELETE FROM repo_links WHERE repo_id = ?
+`
+
+func (q *Queries) DeleteRepoLinksByID(ctx context.Context, repoID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteRepoLinksByID, repoID)
+	return err
+}
+
+const deleteStarLink = `-- name: DeleteStarLink :exec
+DELETE FROM repo_links
+WHERE viewer = ? AND repo_id = ? AND relation = 'star'
+`
+
+type DeleteStarLinkParams struct {
+	Viewer string
+	RepoID int64
+}
+
+func (q *Queries) DeleteStarLink(ctx context.Context, arg DeleteStarLinkParams) error {
+	_, err := q.db.ExecContext(ctx, deleteStarLink, arg.Viewer, arg.RepoID)
+	return err
+}
+
 const deleteUnlinkedRepoEmbeddings = `-- name: DeleteUnlinkedRepoEmbeddings :exec
 DELETE FROM repo_embeddings
 WHERE repo_id IN (SELECT id FROM repos WHERE id NOT IN (SELECT repo_id FROM repo_links))
@@ -58,7 +100,9 @@ func (q *Queries) EnrichTarget(ctx context.Context, id int64) (EnrichTargetRow, 
 const listReposByFullName = `-- name: ListReposByFullName :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'star') AS viewer_starred,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'owner') AS viewer_owns
 FROM repo_links l
 JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
@@ -74,20 +118,22 @@ type ListReposByFullNameParams struct {
 }
 
 type ListReposByFullNameRow struct {
-	ID          int64
-	FullName    string
-	Description sql.NullString
-	HtmlUrl     string
-	Language    sql.NullString
-	Topics      string
-	Stars       int64
-	Forks       int64
-	Private     int64
-	Fork        int64
-	Archived    int64
-	PushedAt    sql.NullString
-	StarredAt   sql.NullString
-	HasReadme   interface{}
+	ID            int64
+	FullName      string
+	Description   sql.NullString
+	HtmlUrl       string
+	Language      sql.NullString
+	Topics        string
+	Stars         int64
+	Forks         int64
+	Private       int64
+	Fork          int64
+	Archived      int64
+	PushedAt      sql.NullString
+	StarredAt     sql.NullString
+	HasReadme     interface{}
+	ViewerStarred bool
+	ViewerOwns    bool
 }
 
 // ByFullName is the sort order, not a lookup: this returns every repo linked
@@ -121,6 +167,8 @@ func (q *Queries) ListReposByFullName(ctx context.Context, arg ListReposByFullNa
 			&i.PushedAt,
 			&i.StarredAt,
 			&i.HasReadme,
+			&i.ViewerStarred,
+			&i.ViewerOwns,
 		); err != nil {
 			return nil, err
 		}
@@ -138,7 +186,9 @@ func (q *Queries) ListReposByFullName(ctx context.Context, arg ListReposByFullNa
 const listReposOwned = `-- name: ListReposOwned :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'star') AS viewer_starred,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'owner') AS viewer_owns
 FROM repo_links l
 JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
@@ -154,24 +204,29 @@ type ListReposOwnedParams struct {
 }
 
 type ListReposOwnedRow struct {
-	ID          int64
-	FullName    string
-	Description sql.NullString
-	HtmlUrl     string
-	Language    sql.NullString
-	Topics      string
-	Stars       int64
-	Forks       int64
-	Private     int64
-	Fork        int64
-	Archived    int64
-	PushedAt    sql.NullString
-	StarredAt   sql.NullString
-	HasReadme   interface{}
+	ID            int64
+	FullName      string
+	Description   sql.NullString
+	HtmlUrl       string
+	Language      sql.NullString
+	Topics        string
+	Stars         int64
+	Forks         int64
+	Private       int64
+	Fork          int64
+	Archived      int64
+	PushedAt      sql.NullString
+	StarredAt     sql.NullString
+	HasReadme     interface{}
+	ViewerStarred bool
+	ViewerOwns    bool
 }
 
 // Three list variants instead of a dynamic ORDER BY: the relation picks the
 // query, so the sort column is part of the SQL sqlc type-checks.
+// viewer_starred/viewer_owns come from the viewer's other link rows: the card
+// uses them to show star/delete actions, and they stay correct when a repo is
+// both owned and starred.
 func (q *Queries) ListReposOwned(ctx context.Context, arg ListReposOwnedParams) ([]ListReposOwnedRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReposOwned,
 		arg.Viewer,
@@ -201,6 +256,8 @@ func (q *Queries) ListReposOwned(ctx context.Context, arg ListReposOwnedParams) 
 			&i.PushedAt,
 			&i.StarredAt,
 			&i.HasReadme,
+			&i.ViewerStarred,
+			&i.ViewerOwns,
 		); err != nil {
 			return nil, err
 		}
@@ -218,7 +275,9 @@ func (q *Queries) ListReposOwned(ctx context.Context, arg ListReposOwnedParams) 
 const listReposStarred = `-- name: ListReposStarred :many
 SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
-	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'star') AS viewer_starred,
+	EXISTS (SELECT 1 FROM repo_links s WHERE s.repo_id = r.id AND s.viewer = l.viewer AND s.relation = 'owner') AS viewer_owns
 FROM repo_links l
 JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
@@ -234,20 +293,22 @@ type ListReposStarredParams struct {
 }
 
 type ListReposStarredRow struct {
-	ID          int64
-	FullName    string
-	Description sql.NullString
-	HtmlUrl     string
-	Language    sql.NullString
-	Topics      string
-	Stars       int64
-	Forks       int64
-	Private     int64
-	Fork        int64
-	Archived    int64
-	PushedAt    sql.NullString
-	StarredAt   sql.NullString
-	HasReadme   interface{}
+	ID            int64
+	FullName      string
+	Description   sql.NullString
+	HtmlUrl       string
+	Language      sql.NullString
+	Topics        string
+	Stars         int64
+	Forks         int64
+	Private       int64
+	Fork          int64
+	Archived      int64
+	PushedAt      sql.NullString
+	StarredAt     sql.NullString
+	HasReadme     interface{}
+	ViewerStarred bool
+	ViewerOwns    bool
 }
 
 func (q *Queries) ListReposStarred(ctx context.Context, arg ListReposStarredParams) ([]ListReposStarredRow, error) {
@@ -279,6 +340,8 @@ func (q *Queries) ListReposStarred(ctx context.Context, arg ListReposStarredPara
 			&i.PushedAt,
 			&i.StarredAt,
 			&i.HasReadme,
+			&i.ViewerStarred,
+			&i.ViewerOwns,
 		); err != nil {
 			return nil, err
 		}
@@ -445,6 +508,17 @@ func (q *Queries) RepoEnrichState(ctx context.Context, id int64) (RepoEnrichStat
 	return i, err
 }
 
+const repoIDByFullName = `-- name: RepoIDByFullName :one
+SELECT id FROM repos WHERE full_name = ?
+`
+
+func (q *Queries) RepoIDByFullName(ctx context.Context, fullName string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, repoIDByFullName, fullName)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const reposWithoutEmbedding = `-- name: ReposWithoutEmbedding :many
 SELECT id
 FROM repos
@@ -516,6 +590,27 @@ type TouchReadmeParams struct {
 
 func (q *Queries) TouchReadme(ctx context.Context, arg TouchReadmeParams) error {
 	_, err := q.db.ExecContext(ctx, touchReadme, arg.EnrichedAt, arg.EnrichedPushedAt, arg.ID)
+	return err
+}
+
+const upsertManualStarLink = `-- name: UpsertManualStarLink :exec
+INSERT INTO repo_links (viewer, repo_id, relation, starred_at, run_id)
+VALUES (?, ?, 'star', ?, 'manual')
+ON CONFLICT(viewer, repo_id, relation) DO UPDATE SET
+	starred_at = excluded.starred_at,
+	run_id = excluded.run_id
+`
+
+type UpsertManualStarLinkParams struct {
+	Viewer    string
+	RepoID    int64
+	StarredAt sql.NullString
+}
+
+// Mirrors a star/unstar the user just did on GitHub. run_id 'manual' is not a
+// crawl, so the next full crawl of the star relation reconciles (or prunes) it.
+func (q *Queries) UpsertManualStarLink(ctx context.Context, arg UpsertManualStarLinkParams) error {
+	_, err := q.db.ExecContext(ctx, upsertManualStarLink, arg.Viewer, arg.RepoID, arg.StarredAt)
 	return err
 }
 

@@ -15,14 +15,27 @@ import {
   useEmbeddingUsage,
   usePurgeEmbeddings,
 } from "@/data-access-layer/embeddings/vectors";
+import type { SearchRelation } from "@/data-access-layer/github/repos";
 import { Copy, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { EmbeddingsSearchSection } from "./EmbeddingsSearchSection";
 
 /**
- * Stored vectors: filter by model, page through them, optionally carry the
- * float32 values so one can be copied out, and purge a model's storage.
+ * Stored vectors: search them by meaning, filter by model, page through them,
+ * optionally carry the float32 values so one can be copied out, and purge a
+ * model's storage. The search lives here because it ranks these vectors.
  */
-export function StoredVectorsSection() {
+export function StoredVectorsSection({
+  query,
+  filter,
+  onQueryChange,
+  onFilterChange,
+}: {
+  query: string;
+  filter: SearchRelation;
+  onQueryChange: (value: string) => void;
+  onFilterChange: (value: SearchRelation) => void;
+}) {
   const [model, setModel] = useState("");
   const [includeVectors, setIncludeVectors] = useState(false);
   const [page, setPage] = useState(0);
@@ -109,6 +122,13 @@ export function StoredVectorsSection() {
           ) : null}
         </div>
       </div>
+
+      <EmbeddingsSearchSection
+        query={query}
+        filter={filter}
+        onQueryChange={onQueryChange}
+        onFilterChange={onFilterChange}
+      />
 
       <div className="overflow-x-auto rounded-lg border border-base-content/10">
         <table className="w-full text-left text-sm">

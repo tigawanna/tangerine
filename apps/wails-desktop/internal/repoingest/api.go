@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 )
@@ -172,4 +173,67 @@ func (s *RepoIngestService) EmbedMissing() (int, error) {
 	}
 	s.emitProgress("embed-missing", true)
 	return len(ids), nil
+}
+
+// DeleteRepoResult tells the card what a delete attempt did.
+// NeedsDeleteRepoScope means the GitHub token did not include delete_repo, so
+// nothing was deleted and the UI should ask the user to sign in again.
+type DeleteRepoResult struct {
+	Deleted              bool `json:"deleted"`
+	NeedsDeleteRepoScope bool `json:"needsDeleteRepoScope"`
+}
+
+// SetStarred stars or unstars fullName on GitHub, then mirrors it in the local
+// store so lists and counts update without waiting for the next crawl. Bound to
+// the WebView: window.go...RepoIngestService.SetStarred.
+func (s *RepoIngestService) SetStarred(fullName string, starred bool) error {
+	// The GitHub client may sleep out a rate limit (up to 2 minutes), so the
+	// deadline is well above one request.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return errNoStore
+	}
+	var err error
+	if starred {
+		err = s.d.GitHub.StarRepo(ctx, fullName)
+	} else {
+		err = s.d.GitHub.UnstarRepo(ctx, fullName)
+	}
+	if err != nil {
+		return err
+	}
+	return db.SetRepoStarred(ctx, viewer, fullName, starred)
+}
+
+// DeleteRepo deletes fullName on GitHub (only the owner can), then drops it
+// from the local store. A token without delete_repo comes back as a result
+// flag instead of an error, so the card can explain "sign out and back in".
+// Bound to the WebView: window.go...RepoIngestService.DeleteRepo.
+func (s *RepoIngestService) DeleteRepo(fullName string) (DeleteRepoResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if s.d.Viewer() == "" {
+		return DeleteRepoResult{}, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return DeleteRepoResult{}, errNoStore
+	}
+	err := s.d.GitHub.DeleteRepo(ctx, fullName)
+	if err != nil && !errors.Is(err, github.ErrNotFound) {
+		if github.NeedsScope(err, "delete_repo") {
+			return DeleteRepoResult{NeedsDeleteRepoScope: true}, nil
+		}
+		return DeleteRepoResult{}, err
+	}
+	if err := db.DeleteRepo(ctx, fullName); err != nil {
+		return DeleteRepoResult{}, err
+	}
+	return DeleteRepoResult{Deleted: true}, nil
 }

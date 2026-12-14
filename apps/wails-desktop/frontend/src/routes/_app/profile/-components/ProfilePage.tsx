@@ -1,118 +1,134 @@
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { type GithubProfile, githubProfileQueryOptions } from "@/data-access-layer/github/profile";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { githubUserProfileQueryOptions } from "@/data-access-layer/github/profile";
+import { GithubRestError } from "@/data-access-layer/github/rest";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
-import { Browser } from "@wailsio/runtime";
-import { Building2, ExternalLink, Link2, MapPin } from "lucide-react";
-import type { ReactNode } from "react";
-import { initials } from "@/lib/initials";
+import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
+import { Activity } from "react";
+import { ProfileHeader } from "./ProfileHeader";
+import { ProfilePeoplePanel } from "./ProfilePeoplePanel";
+import { ProfileRepoPanel, ProfileUserRepoPanel } from "./ProfileRepoPanels";
+import type { ProfileTab } from "./profile-search";
 
 const appRoute = getRouteApi("/_app");
 
-/** Signed-in user: Better Auth session first, GitHub profile details when they load. */
-export function ProfilePage() {
+/**
+ * Profile hub shared by the viewer (/profile) and any GitHub user
+ * (/profile/$login): header, then Repos / Starred / Followers / Following.
+ * The viewer's repo tabs read the local store; another user's read GitHub.
+ */
+export function ProfilePage({
+  login,
+  tab,
+  onTabChange,
+}: {
+  /** Omitted on /profile: the signed-in viewer. */
+  login?: string;
+  tab: ProfileTab;
+  onTabChange: (tab: ProfileTab) => void;
+}) {
   const { user } = appRoute.useRouteContext();
-  const github = useQuery(githubProfileQueryOptions);
-  const profile = github.data;
-  const login = profile?.login ?? user.githubUsername;
+  const viewerLogin = user.githubUsername;
+  const isViewer =
+    login == null || (viewerLogin != null && login.toLowerCase() === viewerLogin.toLowerCase());
+  // A login on the route that happens to be the viewer still uses the viewer
+  // endpoints (/user gives private fields) and the local repo store.
+  const otherLogin = isViewer ? undefined : login;
+  const profileQuery = useQuery(githubUserProfileQueryOptions(otherLogin));
+
+  if (
+    otherLogin != null &&
+    profileQuery.error instanceof GithubRestError &&
+    profileQuery.error.status === 404
+  ) {
+    return <UnknownUser login={otherLogin} />;
+  }
+
+  const profile = profileQuery.data;
+  const isOrg = profile?.type === "Organization";
+  const tabs: ProfileTab[] = isOrg
+    ? ["repos", "followers", "following"]
+    : ["repos", "starred", "followers", "following"];
+  // The URL may still say "starred" after landing on an org: fall back to Repos.
+  const activeTab = tabs.includes(tab) ? tab : "repos";
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <Card>
-        <CardHeader className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-          <Avatar className="size-20">
-            <AvatarImage src={profile?.avatar_url ?? user.image ?? undefined} alt="" />
-            <AvatarFallback className="text-xl">{initials(user.name)}</AvatarFallback>
-          </Avatar>
-          <div className="flex min-w-0 flex-col gap-1">
-            <CardTitle className="font-serif text-2xl">{profile?.name ?? user.name}</CardTitle>
-            <CardDescription className="flex flex-wrap items-center gap-2">
-              {login ? <span>@{login}</span> : null}
-              <span>{user.email}</span>
-              {user.role ? <Badge variant="secondary">{user.role}</Badge> : null}
-            </CardDescription>
-            {profile?.html_url ? (
-              <button
-                type="button"
-                className="text-primary inline-flex w-fit items-center gap-1 text-sm hover:underline"
-                onClick={() => void Browser.OpenURL(profile.html_url)}
-                data-test="profile-open-github"
-              >
-                View on GitHub <ExternalLink className="size-3.5" aria-hidden />
-              </button>
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent>
-          <GithubDetails isPending={github.isPending} error={github.error} profile={profile} />
-        </CardContent>
-      </Card>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6" data-test="profile-page">
+      <ProfileHeader profile={profile} viewer={user} login={login} isViewer={isViewer} />
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(next) => onTabChange(next as ProfileTab)}
+        className="gap-4"
+      >
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-0 lg:grid-cols-4">
+          {tabs.map((value) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className="capitalize"
+              data-test={`profile-tab-${value}`}
+            >
+              {value}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        {/* Activity keeps every panel mounted (page state survives tab
+            switches) while only the active one is visible, like the web. */}
+        {isViewer ? (
+          <>
+            <Activity mode={activeTab === "repos" ? "visible" : "hidden"}>
+              <ProfileRepoPanel relation="owner" />
+            </Activity>
+            <Activity mode={activeTab === "starred" ? "visible" : "hidden"}>
+              <ProfileRepoPanel relation="star" />
+            </Activity>
+          </>
+        ) : otherLogin ? (
+          <>
+            <Activity mode={activeTab === "repos" ? "visible" : "hidden"}>
+              <ProfileUserRepoPanel login={otherLogin} relation="repos" />
+            </Activity>
+            <Activity mode={activeTab === "starred" ? "visible" : "hidden"}>
+              <ProfileUserRepoPanel login={otherLogin} relation="starred" />
+            </Activity>
+          </>
+        ) : null}
+
+        <Activity mode={activeTab === "followers" ? "visible" : "hidden"}>
+          <ProfilePeoplePanel login={otherLogin} relation="followers" />
+        </Activity>
+        <Activity mode={activeTab === "following" ? "visible" : "hidden"}>
+          <ProfilePeoplePanel login={otherLogin} relation="following" />
+        </Activity>
+      </Tabs>
     </div>
   );
 }
 
-type GithubDetailsProps = {
-  isPending: boolean;
-  error: Error | null;
-  profile: GithubProfile | undefined;
-};
-
-function GithubDetails({ isPending, error, profile }: GithubDetailsProps) {
-  if (isPending) {
-    return (
-      <div className="flex flex-col gap-3" data-test="profile-loading">
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-16 w-full" />
+/** A login GitHub does not know: say so instead of an empty hub. */
+function UnknownUser({ login }: { login: string }) {
+  const router = useRouter();
+  return (
+    <div
+      className="border-base-300 mx-auto flex w-full max-w-xl flex-col items-start gap-4 rounded-xl border border-dashed p-8"
+      data-test="profile-not-found"
+    >
+      <div className="space-y-1">
+        <p className="font-serif text-xl">No one named @{login}</p>
+        <p className="text-base-content/60 text-sm">
+          GitHub has no user or organization with that login.
+        </p>
       </div>
-    );
-  }
-  if (error || !profile) {
-    return (
-      <p className="text-base-content/60 text-sm" data-test="profile-github-error">
-        Could not load GitHub details{error ? `: ${error.message}` : "."}
-      </p>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      {profile.bio ? <p className="text-sm">{profile.bio}</p> : null}
-      <div className="text-base-content/70 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Detail icon={<Building2 className="size-4" />} value={profile.company} />
-        <Detail icon={<MapPin className="size-4" />} value={profile.location} />
-        <Detail icon={<Link2 className="size-4" />} value={profile.blog} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => router.history.back()}>
+          Go back
+        </Button>
+        <Button asChild size="sm">
+          <Link to="/profile">Your profile</Link>
+        </Button>
       </div>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Repositories" value={profile.public_repos} />
-        <Stat label="Followers" value={profile.followers} />
-        <Stat label="Following" value={profile.following} />
-        <Stat label="Gists" value={profile.public_gists} />
-      </dl>
-      <p className="text-base-content/50 text-xs">
-        On GitHub since {new Date(profile.created_at).toLocaleDateString()}
-      </p>
-    </div>
-  );
-}
-
-function Detail({ icon, value }: { icon: ReactNode; value: string | null }) {
-  if (!value) return null;
-  return (
-    <span className="inline-flex items-center gap-1">
-      {icon}
-      {value}
-    </span>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="bg-base-200 rounded-box flex flex-col p-3">
-      <dt className="text-base-content/60 text-xs">{label}</dt>
-      <dd className="text-xl font-semibold">{value}</dd>
     </div>
   );
 }

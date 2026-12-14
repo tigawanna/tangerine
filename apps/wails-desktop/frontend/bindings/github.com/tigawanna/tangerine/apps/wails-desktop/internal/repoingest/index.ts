@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    DeleteRepoResult,
     EmbeddingRow,
     EmbeddingRowFilter,
     EmbeddingRowPage,

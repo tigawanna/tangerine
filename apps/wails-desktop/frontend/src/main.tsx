@@ -1,5 +1,6 @@
 import { subscribeToSession } from "@/data-access-layer/auth/session";
 import { subscribeToIngestProgress } from "@/data-access-layer/github/repos";
+import { RoutePending } from "@/components/route-pending";
 // Paints the saved theme, font and scale before the first render.
 import "@/lib/appearance/store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,8 +19,21 @@ const queryClient = new QueryClient({
 const router = createRouter({
   routeTree,
   context: { queryClient },
+  // Hovering a link (and, for the tab strip, an explicit preloadRoute) runs the
+  // route loader early. preloadStaleTime 0 hands freshness to React Query
+  // instead of the router caching preload results for 30s.
   defaultPreload: "intent",
+  defaultPreloadStaleTime: 0,
+  // Loaders wait on local data: show a spinner only when the wait is long
+  // enough to notice, instead of flashing the page skeletons.
+  defaultPendingComponent: RoutePending,
+  defaultPendingMs: 200,
+  defaultPendingMinMs: 300,
   scrollRestoration: true,
+  // The app scrolls inside <main id="app-scroll">, not the window, so the
+  // router must reset (and restore) that element too. Docs: Scroll Restoration
+  // → "Scroll-to-top & Nested Scrollable Areas".
+  scrollToTopSelectors: ["#app-scroll"],
 });
 
 declare module "@tanstack/react-router" {
@@ -36,6 +50,13 @@ queryClient.getQueryCache().subscribe((event) => {
     void router.invalidate();
   }
 });
+
+// Dev-only element picker for handing UI bugs to an agent:
+// Ctrl+Shift+E picks one element, Ctrl+Shift+L multi-selects.
+// Never bundled into a production build.
+if (import.meta.env.DEV) {
+  void import("@/dev/selector-x-ray").then(({ installSelectorXRay }) => installSelectorXRay());
+}
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("#root missing from index.html");

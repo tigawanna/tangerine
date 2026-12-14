@@ -233,7 +233,7 @@ func (s *Store) RelatedRepos(ctx context.Context, viewer string, id int64, model
 		out = append(out, RelatedRepo{
 			Repo: listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl, row.Language,
 				row.Topics, row.Stars, row.Forks, row.Private, row.Fork, row.Archived,
-				row.PushedAt, row.StarredAt, row.HasReadme),
+				row.PushedAt, row.StarredAt, row.HasReadme, false, false),
 			// Distance 0 is identical, 2 opposite: report similarity in [0, 1].
 			Similarity: math.Max(0, math.Min(1, 1-distance)),
 		})
@@ -289,7 +289,7 @@ func (s *Store) SearchRepos(ctx context.Context, viewer, model string, rel Relat
 		out = append(out, SearchedRepo{
 			Repo: listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl, row.Language,
 				row.Topics, row.Stars, row.Forks, row.Private, row.Fork, row.Archived,
-				row.PushedAt, row.StarredAt, row.HasReadme),
+				row.PushedAt, row.StarredAt, row.HasReadme, false, false),
 			// Distance 0 is identical, 2 opposite: report similarity in [0, 1].
 			Similarity: math.Max(0, math.Min(1, 1-distance)),
 		})

@@ -50,6 +50,7 @@ export function TabItem({ tab, active, last, dragging, commands, ...drag }: TabI
             dragging && "opacity-40",
           )}
           onClick={() => commands.activate({ tab })}
+          onMouseEnter={() => commands.preload({ tab })}
           onMouseDown={(event) => {
             if (event.button === 1) event.preventDefault();
           }}

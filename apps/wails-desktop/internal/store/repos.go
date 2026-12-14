@@ -94,6 +94,10 @@ type ListedRepo struct {
 	PushedAt    *string  `json:"pushedAt"`
 	StarredAt   *string  `json:"starredAt"`
 	HasReadme   bool     `json:"hasReadme"`
+	// ViewerStarred/ViewerOwns drive the card's star/delete actions: they
+	// come from the viewer's other repo_links rows, not the list's relation.
+	ViewerStarred bool `json:"viewerStarred"`
+	ViewerOwns    bool `json:"viewerOwns"`
 }
 
 // ListRepos returns viewer's repos linked by rel: newest first for Owner and
@@ -121,7 +125,7 @@ func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limi
 		for _, row := range rows {
 			out = append(out, listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl,
 				row.Language, row.Topics, row.Stars, row.Forks, row.Private, row.Fork,
-				row.Archived, row.PushedAt, row.StarredAt, row.HasReadme))
+				row.Archived, row.PushedAt, row.StarredAt, row.HasReadme, row.ViewerStarred, row.ViewerOwns))
 		}
 		return out, nil
 	case Star:
@@ -135,7 +139,7 @@ func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limi
 		for _, row := range rows {
 			out = append(out, listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl,
 				row.Language, row.Topics, row.Stars, row.Forks, row.Private, row.Fork,
-				row.Archived, row.PushedAt, row.StarredAt, row.HasReadme))
+				row.Archived, row.PushedAt, row.StarredAt, row.HasReadme, row.ViewerStarred, row.ViewerOwns))
 		}
 		return out, nil
 	default:
@@ -152,7 +156,7 @@ func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limi
 		for _, row := range rows {
 			out = append(out, listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl,
 				row.Language, row.Topics, row.Stars, row.Forks, row.Private, row.Fork,
-				row.Archived, row.PushedAt, row.StarredAt, row.HasReadme))
+				row.Archived, row.PushedAt, row.StarredAt, row.HasReadme, row.ViewerStarred, row.ViewerOwns))
 		}
 		return out, nil
 	}
@@ -162,18 +166,20 @@ func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limi
 // columns under different struct names) to the WebView type.
 func listedRepo(id int64, fullName string, description sql.NullString, htmlURL string,
 	language sql.NullString, topics string, stars, forks, private, fork, archived int64,
-	pushedAt, starredAt sql.NullString, hasReadme any,
+	pushedAt, starredAt sql.NullString, hasReadme any, viewerStarred, viewerOwns bool,
 ) ListedRepo {
 	item := ListedRepo{
-		ID:        id,
-		FullName:  fullName,
-		HTMLURL:   htmlURL,
-		Stars:     int(stars),
-		Forks:     int(forks),
-		Private:   private != 0,
-		Fork:      fork != 0,
-		Archived:  archived != 0,
-		HasReadme: truthy(hasReadme),
+		ID:            id,
+		FullName:      fullName,
+		HTMLURL:       htmlURL,
+		Stars:         int(stars),
+		Forks:         int(forks),
+		Private:       private != 0,
+		Fork:          fork != 0,
+		Archived:      archived != 0,
+		HasReadme:     truthy(hasReadme),
+		ViewerStarred: viewerStarred,
+		ViewerOwns:    viewerOwns,
 	}
 	if description.Valid {
 		item.Description = &description.String
@@ -279,4 +285,55 @@ func (s *Store) RepoDetail(ctx context.Context, viewer string, fullName string) 
 		detail.Readme = &row.Readme.String
 	}
 	return detail, nil
+}
+
+// SetRepoStarred mirrors a star toggle the viewer just did on GitHub: it writes
+// (or removes) the star link locally so lists and counts agree until the next
+// crawl reconciles them. ErrNoRepo when fullName was pruned or never ingested.
+func (s *Store) SetRepoStarred(ctx context.Context, viewer, fullName string, starred bool) error {
+	id, err := s.q.RepoIDByFullName(ctx, fullName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoRepo
+	}
+	if err != nil {
+		return err
+	}
+	if starred {
+		return s.q.UpsertManualStarLink(ctx, storegen.UpsertManualStarLinkParams{
+			Viewer:    viewer,
+			RepoID:    id,
+			StarredAt: nullString(now()),
+		})
+	}
+	return s.q.DeleteStarLink(ctx, storegen.DeleteStarLinkParams{Viewer: viewer, RepoID: id})
+}
+
+// DeleteRepo removes a repo and everything attached to it (links in every
+// viewer, embeddings, the row) after it was deleted on GitHub. Already-gone is
+// fine: the caller deleted it for good either way.
+func (s *Store) DeleteRepo(ctx context.Context, fullName string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := s.q.WithTx(tx)
+	id, err := q.RepoIDByFullName(ctx, fullName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return tx.Commit()
+	}
+	if err != nil {
+		return err
+	}
+	if err := q.DeleteRepoEmbeddingsByID(ctx, id); err != nil {
+		return err
+	}
+	if err := q.DeleteRepoLinksByID(ctx, id); err != nil {
+		return err
+	}
+	if err := q.DeleteRepoByID(ctx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

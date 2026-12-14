@@ -9,6 +9,16 @@ import * as store$0 from "../store/models.js";
 import * as worker$0 from "../worker/models.js";
 
 /**
+ * DeleteRepoResult tells the card what a delete attempt did.
+ * NeedsDeleteRepoScope means the GitHub token did not include delete_repo, so
+ * nothing was deleted and the UI should ask the user to sign in again.
+ */
+export interface DeleteRepoResult {
+    "deleted": boolean;
+    "needsDeleteRepoScope": boolean;
+}
+
+/**
  * EmbeddingRow is one stored vector as the WebView sees it.
  */
 export interface EmbeddingRow {

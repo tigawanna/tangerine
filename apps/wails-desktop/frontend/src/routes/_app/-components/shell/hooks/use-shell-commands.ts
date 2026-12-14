@@ -73,6 +73,8 @@ export function useShellCommands() {
 
   return {
     open,
+    /** Warm a tab's route (and its loader) on hover; the click then has data. */
+    preload: ({ tab }: TabArg) => void router.preloadRoute({ to: tab.path }),
     activate: ({ tab }: TabArg) => open({ path: tab.path }),
     close: ({ tab }: TabArg) =>
       closeWith({ transform: (state) => closeTab({ state, id: tab.id }) }),

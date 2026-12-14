@@ -45,7 +45,10 @@ export function repoListQueryOptions(relation: RepoRelation, offset: number) {
   return queryOptions({
     queryKey: ["repos", "list", relation, offset],
     queryFn: () => RepoIngestService.List(relation, RepoPageSize, offset),
-    staleTime: 30_000,
+    // Navigating between tabs remounts the lists: three minutes keeps a
+    // visited page on screen without a skeleton refetch, while an ingest
+    // still invalidates ["repos"] the moment it writes.
+    staleTime: 3 * 60_000,
     // Keep the current page on screen while the next one loads.
     placeholderData: keepPreviousData,
   });
@@ -77,6 +80,35 @@ export function useRefreshLatest() {
   return useMutation({
     mutationFn: () => RepoIngestService.StartLatestRefresh(true),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
+  });
+}
+
+/**
+ * Star or unstar on GitHub; Go mirrors it into the local store, so
+ * invalidating the repo queries brings back the new starred state and counts.
+ */
+export function useSetRepoStarred() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ fullName, starred }: { fullName: string; starred: boolean }) =>
+      RepoIngestService.SetStarred(fullName, starred),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
+  });
+}
+
+/**
+ * Delete one of the viewer's repos on GitHub and locally. The result says
+ * whether the token was missing delete_repo (check needsDeleteRepoScope);
+ * only a real delete invalidates the lists.
+ */
+export function useDeleteRepo() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (fullName: string) => RepoIngestService.DeleteRepo(fullName),
+    onSuccess: (result) => {
+      if (!result.deleted) return;
+      void queryClient.invalidateQueries({ queryKey: ["repos"] });
+    },
   });
 }
 

@@ -1,29 +1,27 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { SearchRelation } from "@/data-access-layer/github/repos";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Activity, type ReactNode } from "react";
 import { EmbeddingsActivitySection } from "./-components/EmbeddingsActivitySection";
-import { EmbeddingsSearchSection } from "./-components/EmbeddingsSearchSection";
 import { ModelCatalogSection } from "./-components/ModelCatalogSection";
 import { StoredVectorsSection } from "./-components/StoredVectorsSection";
 
-const EmbeddingsTabs = ["models", "vectors", "search", "activity"] as const;
+const EmbeddingsTabs = ["models", "vectors", "activity"] as const;
 
 export type EmbeddingsTab = (typeof EmbeddingsTabs)[number];
 
-/** URL shape of this page: the open sub-tab and the Search tab's state. */
+/** URL shape of this page: the open sub-tab and the Stored vectors search. */
 type EmbeddingsSearch = {
   tab?: EmbeddingsTab;
   /** Search keyword, kept so a repo visit and Back land on the same results. */
   q?: string;
-  /** Relation filter for the Search tab; absent means all. */
+  /** Relation filter for the stored-embeddings search; absent means all. */
   filter?: Exclude<SearchRelation, "">;
 };
 
 const TabLabels: Record<EmbeddingsTab, string> = {
   models: "Models",
   vectors: "Stored vectors",
-  search: "Search",
   activity: "Activity",
 };
 
@@ -36,8 +34,8 @@ function isSearchFilter(value: unknown): value is Exclude<SearchRelation, ""> {
 }
 
 export const Route = createFileRoute("/_app/embeddings/")({
-  // The URL owns the tab and the Search tab's state: the ingest activity chip
-  // can deep-link in, and going to a repo and back restores everything.
+  // The URL owns the tab and the stored-embeddings search: the ingest activity
+  // chip can deep-link in, and going to a repo and back restores everything.
   validateSearch: (search: Record<string, unknown>): EmbeddingsSearch => ({
     tab: isEmbeddingsTab(search.tab) ? search.tab : undefined,
     q: typeof search.q === "string" && search.q.trim() !== "" ? search.q : undefined,
@@ -49,7 +47,9 @@ export const Route = createFileRoute("/_app/embeddings/")({
 /** Model choice plus the storage it fills: one page for "what is embedding, and with what". */
 function EmbeddingsPage() {
   const { tab, q, filter } = Route.useSearch();
-  const navigate = useNavigate();
+  // Route-scoped navigate: the search reducer is typed to this page, not to
+  // the union of every route's search params.
+  const navigate = Route.useNavigate();
   const activeTab = tab ?? "models";
 
   const updateSearch = (next: Partial<EmbeddingsSearch>, replace = false) =>
@@ -61,11 +61,10 @@ function EmbeddingsPage() {
 
   const panels: { value: EmbeddingsTab; content: ReactNode }[] = [
     { value: "models", content: <ModelCatalogSection /> },
-    { value: "vectors", content: <StoredVectorsSection /> },
     {
-      value: "search",
+      value: "vectors",
       content: (
-        <EmbeddingsSearchSection
+        <StoredVectorsSection
           query={q ?? ""}
           filter={filter ?? ""}
           onQueryChange={(value) => updateSearch({ q: value || undefined }, true)}
@@ -81,8 +80,8 @@ function EmbeddingsPage() {
       <header className="flex flex-col gap-1">
         <h1 className="font-serif text-2xl">Embeddings</h1>
         <p className="text-sm text-base-content/60">
-          Choose the model that turns repositories into vectors, and inspect or purge what it has
-          stored.
+          Choose the model that turns repositories into vectors, then inspect, search or purge what
+          it has stored.
         </p>
       </header>
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -216,5 +217,46 @@ func TestReadme(t *testing.T) {
 	}
 	if got, err = c.GetReadme(ctx, "a/none", ""); err != nil || !got.Missing {
 		t.Fatalf("missing = %+v, %v", got, err)
+	}
+}
+
+func TestRepoActionsUseMethodAndPath(t *testing.T) {
+	var calls []string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/repos/o/private" {
+			w.Header().Set("X-Accepted-OAuth-Scopes", "delete_repo")
+			w.Header().Set("X-OAuth-Scopes", "repo, read:user")
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"Must have admin rights to Repository."}`)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	ctx := context.Background()
+	if err := c.StarRepo(ctx, "o/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.UnstarRepo(ctx, "o/a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteRepo(ctx, "o/a"); err != nil {
+		t.Fatal(err)
+	}
+	want := "PUT /user/starred/o/a, DELETE /user/starred/o/a, DELETE /repos/o/a"
+	if got := strings.Join(calls, ", "); got != want {
+		t.Fatalf("calls = %s, want %s", got, want)
+	}
+
+	// A 403 that names delete_repo but was not granted it is the sign-in-again case.
+	err := c.DeleteRepo(ctx, "o/private")
+	if err == nil || !NeedsScope(err, "delete_repo") {
+		t.Fatalf("err = %v, want a delete_repo scope error", err)
+	}
+	if NeedsScope(err, "repo") {
+		t.Fatal("repo was granted, NeedsScope(repo) must be false")
+	}
+	if NeedsScope(errors.New("plain"), "delete_repo") {
+		t.Fatal("a non-StatusError must not report a missing scope")
 	}
 }

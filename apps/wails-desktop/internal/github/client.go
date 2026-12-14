@@ -48,10 +48,43 @@ func (e *RateLimitError) Error() string {
 type StatusError struct {
 	Status int
 	Body   string
+	// OAuth scope headers, kept so callers can tell a missing scope
+	// (NeedsScope) from a plain permission error.
+	AcceptedScopes string
+	GrantedScopes  string
 }
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("github: HTTP %d: %s", e.Status, e.Body)
+}
+
+// NeedsScope reports whether err is GitHub's 403 for a token that lacks
+// scope. GitHub usually names the needed scope in X-Accepted-OAuth-Scopes and
+// always lists granted ones in X-OAuth-Scopes; when the accepted header is
+// missing (fine-grained tokens), any 403 on an owned repo is still a permission
+// problem, and re-signing in with the scope is the fix.
+func NeedsScope(err error, scope string) bool {
+	var status *StatusError
+	if !errors.As(err, &status) || status.Status != http.StatusForbidden {
+		return false
+	}
+	if hasScope(status.GrantedScopes, scope) {
+		return false
+	}
+	if status.AcceptedScopes != "" {
+		return hasScope(status.AcceptedScopes, scope)
+	}
+	return true
+}
+
+// hasScope checks one name in GitHub's comma-separated scope header.
+func hasScope(scopes, scope string) bool {
+	for _, granted := range strings.Split(scopes, ",") {
+		if strings.TrimSpace(granted) == scope {
+			return true
+		}
+	}
+	return false
 }
 
 // ErrNotFound is a 404 (or a 409 "repository is empty").
@@ -135,8 +168,10 @@ func (c *Client) BlockedUntil() (time.Time, string) {
 	return time.Time{}, ""
 }
 
-// request is one GET.
+// request is one GitHub call. method defaults to GET; the mutating repo
+// actions (star, delete) set PUT or DELETE.
 type request struct {
+	method string
 	path   string // with query
 	accept string
 	etag   string // If-None-Match
@@ -149,9 +184,9 @@ type response struct {
 	body   []byte
 }
 
-// get runs req, waiting out rate limits, and retries once with a fresh
+// do runs req, waiting out rate limits, and retries once with a fresh
 // token on 401.
-func (c *Client) get(ctx context.Context, req request) (*response, error) {
+func (c *Client) do(ctx context.Context, req request) (*response, error) {
 	c.reqMu.Lock()
 	defer c.reqMu.Unlock()
 
@@ -191,7 +226,12 @@ func (c *Client) get(ctx context.Context, req request) (*response, error) {
 			// 409: "Git Repository is empty" on some repo endpoints.
 			return nil, ErrNotFound
 		case resp.status < 200 || resp.status >= 300:
-			return nil, &StatusError{Status: resp.status, Body: snippet(resp.body)}
+			return nil, &StatusError{
+				Status:         resp.status,
+				Body:           snippet(resp.body),
+				AcceptedScopes: resp.header.Get("X-Accepted-OAuth-Scopes"),
+				GrantedScopes:  resp.header.Get("X-OAuth-Scopes"),
+			}
 		}
 		return resp, nil
 	}
@@ -215,7 +255,11 @@ func (c *Client) waitGate(ctx context.Context) error {
 }
 
 func (c *Client) send(ctx context.Context, req request, token string) (*response, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+req.path, nil)
+	method := req.method
+	if method == "" {
+		method = http.MethodGet
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, method, c.base+req.path, nil)
 	if err != nil {
 		return nil, err
 	}

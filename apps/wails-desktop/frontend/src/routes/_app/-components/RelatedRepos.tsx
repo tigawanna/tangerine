@@ -31,7 +31,6 @@ export function RelatedRepos({ repoId }: { repoId: number }) {
               <RepoListItem
                 repo={repo}
                 similarity={similarity}
-                compact
                 onOpenDetails={() => void navigate(repoDetailTarget(repo))}
               />
             </li>

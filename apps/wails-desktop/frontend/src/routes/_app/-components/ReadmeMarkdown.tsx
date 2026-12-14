@@ -1,5 +1,6 @@
 import { Browser } from "@wailsio/runtime";
 import DOMPurify from "dompurify";
+import hljs from "highlight.js/lib/common";
 import { marked } from "marked";
 import type { MouseEvent } from "react";
 
@@ -24,8 +25,16 @@ const ReadmeProse = [
   "[&_li:has(>input[type=checkbox])]:list-none",
   "[&_input[type=checkbox]]:mr-1.5 [&_input[type=checkbox]]:align-middle",
   "[&_code]:rounded-sm [&_code]:bg-base-300 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-[0.85em]",
-  "[&_pre]:my-4 [&_pre]:overflow-x-auto [&_pre]:rounded-box [&_pre]:bg-base-300 [&_pre]:p-4",
+  "[&_pre]:my-4 [&_pre]:overflow-x-auto [&_pre]:rounded-box [&_pre]:border [&_pre]:border-base-content/10 [&_pre]:bg-base-300 [&_pre]:p-4",
   "[&_pre_code]:bg-transparent [&_pre_code]:p-0",
+  // highlight.js token names, mapped to theme tokens so every palette works.
+  "[&_.hljs-comment]:text-base-content/40 [&_.hljs-comment]:italic [&_.hljs-quote]:text-base-content/40",
+  "[&_.hljs-keyword]:text-primary [&_.hljs-literal]:text-primary [&_.hljs-type]:text-primary [&_.hljs-selector-tag]:text-primary",
+  "[&_.hljs-string]:text-success [&_.hljs-regexp]:text-success [&_.hljs-addition]:text-success",
+  "[&_.hljs-number]:text-warning [&_.hljs-attr]:text-warning [&_.hljs-attribute]:text-warning",
+  "[&_.hljs-title]:text-secondary [&_.hljs-section]:text-secondary",
+  "[&_.hljs-built_in]:text-accent [&_.hljs-symbol]:text-accent",
+  "[&_.hljs-meta]:text-base-content/50 [&_.hljs-deletion]:text-error",
   "[&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:border-base-content/20 [&_blockquote]:pl-4 [&_blockquote]:text-base-content/55",
   "[&_hr]:my-6 [&_hr]:border-base-content/10",
   "[&_img]:my-4 [&_img]:inline max-w-full [&_img]:rounded-box",
@@ -58,6 +67,24 @@ function resolveUrl(base: string, url: string | undefined): string | undefined {
 function renderReadme(markdown: string, repoUrl: string): string {
   const html = marked.parse(markdown, { async: false, gfm: true });
   const parsed = new DOMParser().parseFromString(DOMPurify.sanitize(html), "text/html");
+  for (const block of parsed.querySelectorAll("pre code")) {
+    const code = block.textContent ?? "";
+    const language = [...block.classList]
+      .find((name) => name.startsWith("language-"))
+      ?.slice("language-".length);
+    // highlight.js's common bundle registers 37 languages up front (one
+    // import, not one per language); anything else falls back to detection.
+    const result =
+      language && hljs.getLanguage(language)
+        ? hljs.highlight(code, { language })
+        : code.length <= 4000
+          ? hljs.highlightAuto(code)
+          : null;
+    if (!result) continue;
+    // hljs escapes the code and only emits spans: safe after sanitizing.
+    block.innerHTML = result.value;
+    block.classList.add("hljs");
+  }
   for (const anchor of parsed.querySelectorAll("a[href]")) {
     anchor.setAttribute("href", resolveUrl(repoUrl, anchor.getAttribute("href") ?? "") ?? "");
     anchor.setAttribute("rel", "noreferrer");

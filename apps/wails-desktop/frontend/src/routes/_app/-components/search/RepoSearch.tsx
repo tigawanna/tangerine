@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { SearchPending } from "@/components/search-pending";
 import {
   type SearchRelation,
   type SearchedRepo,
@@ -30,6 +31,9 @@ export function RepoSearch({
   const debouncedQuery = useDebouncedValue(query, 300);
   const results = useSearchRepos(debouncedQuery, relation);
   const searching = query.trim().length > 0;
+  // Typed but not settled, or the backend is still ranking: the hits on screen
+  // may belong to the previous query (keepPreviousData), so say so.
+  const pending = searching && (query !== debouncedQuery || results.isFetching);
 
   return (
     <>
@@ -43,9 +47,10 @@ export function RepoSearch({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={placeholder}
-          className="pl-9"
+          className="pr-9 pl-9"
           data-test="repos-search"
         />
+        <SearchPending active={pending} className="absolute top-1/2 right-3 -translate-y-1/2" />
       </div>
 
       <Activity mode={searching ? "hidden" : "visible"}>{children}</Activity>
@@ -54,7 +59,8 @@ export function RepoSearch({
         <div className="border-y border-base-content/10 py-2" data-test="repos-search-panel">
           <RepoSearchResults
             hits={results.data ?? []}
-            isPending={results.isPending || results.isFetching}
+            isPending={results.isPending}
+            isFetching={results.isFetching}
             error={results.error ? String(results.error) : null}
             query={query}
             onSelect={onSelect}

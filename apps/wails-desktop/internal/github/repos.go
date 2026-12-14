@@ -69,7 +69,7 @@ func (c *Client) ListOwned(ctx context.Context, page int) (Page[Repo], error) {
 		"per_page":    {fmt.Sprint(PageSize)},
 		"page":        {fmt.Sprint(page)},
 	}
-	resp, err := c.get(ctx, request{path: "/user/repos?" + q.Encode()})
+	resp, err := c.do(ctx, request{path: "/user/repos?" + q.Encode()})
 	if err != nil {
 		return Page[Repo]{}, err
 	}
@@ -90,7 +90,7 @@ func (c *Client) ListStarred(ctx context.Context, page int) (Page[StarredRepo], 
 		"page":      {fmt.Sprint(page)},
 	}
 	// star+json wraps each repo with starred_at.
-	resp, err := c.get(ctx, request{path: "/user/starred?" + q.Encode(), accept: "application/vnd.github.star+json"})
+	resp, err := c.do(ctx, request{path: "/user/starred?" + q.Encode(), accept: "application/vnd.github.star+json"})
 	if err != nil {
 		return Page[StarredRepo]{}, err
 	}
@@ -113,7 +113,7 @@ func (c *Client) ListOwnedSince(ctx context.Context, since time.Time, page int) 
 		"per_page":    {fmt.Sprint(PageSize)},
 		"page":        {fmt.Sprint(page)},
 	}
-	resp, err := c.get(ctx, request{path: "/user/repos?" + q.Encode()})
+	resp, err := c.do(ctx, request{path: "/user/repos?" + q.Encode()})
 	if err != nil {
 		return Page[Repo]{}, err
 	}
@@ -134,7 +134,7 @@ func (c *Client) ListStarredLatest(ctx context.Context, page int) (Page[StarredR
 		"per_page":  {fmt.Sprint(PageSize)},
 		"page":      {fmt.Sprint(page)},
 	}
-	resp, err := c.get(ctx, request{path: "/user/starred?" + q.Encode(), accept: "application/vnd.github.star+json"})
+	resp, err := c.do(ctx, request{path: "/user/starred?" + q.Encode(), accept: "application/vnd.github.star+json"})
 	if err != nil {
 		return Page[StarredRepo]{}, err
 	}
@@ -162,7 +162,7 @@ const MaxReadmeBytes = 64 << 10
 // GetReadme fetches fullName's README. Pass the etag from the last fetch to
 // skip unchanged ones for free.
 func (c *Client) GetReadme(ctx context.Context, fullName, etag string) (Readme, error) {
-	resp, err := c.get(ctx, request{
+	resp, err := c.do(ctx, request{
 		path:   "/repos/" + escapeFullName(fullName) + "/readme",
 		accept: "application/vnd.github.raw+json",
 		etag:   etag,
@@ -200,4 +200,33 @@ func hasNext(h http.Header, n int) bool {
 func escapeFullName(fullName string) string {
 	owner, name, _ := strings.Cut(fullName, "/")
 	return url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
+// StarRepo stars fullName for the viewer (PUT is idempotent: already starred is
+// still 204).
+func (c *Client) StarRepo(ctx context.Context, fullName string) error {
+	_, err := c.do(ctx, request{
+		method: http.MethodPut,
+		path:   "/user/starred/" + escapeFullName(fullName),
+	})
+	return err
+}
+
+// UnstarRepo removes the viewer's star from fullName.
+func (c *Client) UnstarRepo(ctx context.Context, fullName string) error {
+	_, err := c.do(ctx, request{
+		method: http.MethodDelete,
+		path:   "/user/starred/" + escapeFullName(fullName),
+	})
+	return err
+}
+
+// DeleteRepo deletes fullName on GitHub. ErrNotFound means it was already gone,
+// which the caller can treat as deleted.
+func (c *Client) DeleteRepo(ctx context.Context, fullName string) error {
+	_, err := c.do(ctx, request{
+		method: http.MethodDelete,
+		path:   "/repos/" + escapeFullName(fullName),
+	})
+	return err
 }

@@ -40,6 +40,13 @@ export interface ListedRepo {
     "pushedAt": string | null;
     "starredAt": string | null;
     "hasReadme": boolean;
+
+    /**
+     * ViewerStarred/ViewerOwns drive the card's star/delete actions: they
+     * come from the viewer's other repo_links rows, not the list's relation.
+     */
+    "viewerStarred": boolean;
+    "viewerOwns": boolean;
 }
 
 /**
