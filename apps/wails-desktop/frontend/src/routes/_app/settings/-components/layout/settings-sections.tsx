@@ -1,13 +1,14 @@
 /* The settings map: categories in the left rail, and the sections each one shows.
    Titles and keywords here only drive the rail and the search box; each section renders its own copy. */
-import { Palette, Type, type LucideIcon } from "lucide-react";
+import { Palette, Sparkles, Type, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import { ColorsCard } from "../ColorsCard";
+import { EmbeddingsCard } from "../EmbeddingsCard";
 import { FontCard } from "../FontCard";
 import { ScaleCard } from "../ScaleCard";
 import { ThemeModeCard } from "../ThemeModeCard";
 
-export type SettingsCategoryId = "appearance" | "fonts";
+export type SettingsCategoryId = "appearance" | "fonts" | "ai";
 
 export type SettingsCategory = {
   id: SettingsCategoryId;
@@ -28,6 +29,7 @@ export type SettingsSection = {
 export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: "appearance", label: "Appearance", description: "Theme and colors", icon: Palette },
   { id: "fonts", label: "Fonts", description: "Typeface and size", icon: Type },
+  { id: "ai", label: "AI", description: "Local models and runtime", icon: Sparkles },
 ];
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
@@ -58,6 +60,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: "Size",
     keywords: "scale zoom font text readability",
     Component: ScaleCard,
+  },
+  {
+    id: "embeddings",
+    category: "ai",
+    title: "Local AI",
+    keywords: "ai embeddings embedding litert runtime model download search privacy local offline",
+    Component: EmbeddingsCard,
   },
 ];
 

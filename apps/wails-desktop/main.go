@@ -11,6 +11,7 @@ import (
 
 	"github.com/adrg/xdg"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/embeddings"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
@@ -28,6 +29,7 @@ func init() {
 	// Typed event for the generated bindings (frontend/bindings/events).
 	application.RegisterEvent[auth.SessionInfo](auth.ChangedEvent)
 	application.RegisterEvent[repoingest.IngestProgress](repoingest.IngestProgressEvent)
+	application.RegisterEvent[embeddings.Progress](embeddings.ProgressEvent)
 }
 
 func main() {
@@ -44,9 +46,9 @@ func main() {
 	jobs := worker.NewJobQueueService(filepath.Join(dataDir, "jobs.db"), logger)
 
 	// Repo ingest: crawls owned + starred repos into the Turso store
-	// (tangerine.db), fetches READMEs, embeds (stub embedder for now).
-	// Set TANGERINE_GITHUB_BASE_URL to replay captured responses from the
-	// internal/github/testserver mock instead of hitting GitHub.
+	// (tangerine.db), fetches READMEs, embeds. Set TANGERINE_GITHUB_BASE_URL to
+	// replay captured responses from the internal/github/testserver mock
+	// instead of hitting GitHub.
 	ghOpts := github.Options{Log: logger}
 	if baseURL := os.Getenv("TANGERINE_GITHUB_BASE_URL"); baseURL != "" {
 		ghOpts.BaseURL = baseURL
@@ -55,10 +57,31 @@ func main() {
 		return authService.GithubAccessToken()
 	}, ghOpts)
 
+	// Local AI: the LiteRT runtime is downloaded on demand (see the settings
+	// page's AI section); the native library is never linked into the binary.
+	// Set TANGERINE_EMBEDDING_MODEL to a .tflite file to actually embed.
+	embeddingRuntime := embeddings.NewLiteRTRuntime(embeddings.RuntimeOptions{
+		ModelPath: os.Getenv(embeddings.ModelEnvVar),
+		// Forwarded as embeddings:runtime so a long first download reads as
+		// "downloading the runtime", not as a stuck embed job.
+		OnProgress: func(p embeddings.Progress) {
+			if app := application.Get(); app != nil {
+				app.Event.Emit(embeddings.ProgressEvent, p)
+			}
+		},
+	})
+	defer embeddingRuntime.Close()
+
+	// The stub keeps the pipeline running until a model is configured.
+	embedder := repoingest.Embedder(repoingest.StubEmbedder{})
+	if embeddingRuntime.Configured() {
+		embedder = embeddingRuntime
+	}
+
 	repos := repoingest.NewRepoIngestService(repoingest.RepoIngestDeps{
 		StorePath: filepath.Join(dataDir, "tangerine.db"),
 		GitHub:    gh,
-		Embedder:  repoingest.StubEmbedder{},
+		Embedder:  embedder,
 		Enqueue: func(ctx context.Context, kind string, payload any, opts ...worker.Option) error {
 			return worker.Enqueue(ctx, jobs, kind, payload, opts...)
 		},
@@ -85,6 +108,7 @@ func main() {
 			// Before jobs: the store opens before handlers run, closes after.
 			application.NewService(repos),
 			application.NewService(jobs),
+			application.NewService(embeddings.NewLiteRTService(embeddingRuntime)),
 		},
 		// One window: a second launch focuses the first instead.
 		SingleInstance: &application.SingleInstanceOptions{
