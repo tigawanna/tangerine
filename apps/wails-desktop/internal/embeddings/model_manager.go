@@ -285,6 +285,18 @@ func (m *EmbeddingModelManager) Embed(ctx context.Context, text string) ([]float
 	return runtime.Embed(ctx, text)
 }
 
+// EmbedQuery delegates a search query to the active runtime, same as Embed:
+// the runtime knows whether its model wants a query-side prompt.
+func (m *EmbeddingModelManager) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	m.mu.Lock()
+	runtime := m.runtime
+	m.mu.Unlock()
+	if runtime == nil {
+		return nil, repoingest.ErrEmbedderNotReady
+	}
+	return runtime.EmbedQuery(ctx, text)
+}
+
 // Model names the active embedding space in the store ("" when unknown).
 func (m *EmbeddingModelManager) Model() string {
 	m.mu.Lock()

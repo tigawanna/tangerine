@@ -17,6 +17,10 @@ type Embedder interface {
 	// it re-embeds everything without touching the repos table.
 	Model() string
 	Embed(ctx context.Context, text string) ([]float32, error)
+	// EmbedQuery embeds search text. Models trained asymmetrically (a query
+	// prompt, a document prompt) apply the query side here; plain models
+	// simply embed the text.
+	EmbedQuery(ctx context.Context, text string) ([]float32, error)
 }
 
 // ErrEmbedderNotReady, from Embed, skips the repo without failing the job.
@@ -52,4 +56,10 @@ func (StubEmbedder) Embed(_ context.Context, text string) ([]float32, error) {
 		vector[i] = float32(float64(vector[i]) / norm)
 	}
 	return vector, nil
+}
+
+// EmbedQuery implements Embedder: the stub has no asymmetric prompts, so a
+// query is hashed exactly like a document.
+func (e StubEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	return e.Embed(ctx, text)
 }

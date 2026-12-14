@@ -170,6 +170,12 @@ func (c *Client) GetReadme(ctx context.Context, fullName, etag string) (Readme, 
 	if errors.Is(err, ErrNotFound) {
 		return Readme{Missing: true}, nil
 	}
+	// 451 is a DMCA-blocked repo: it answers the same forever, so treat it
+	// like a missing README instead of retrying the job until it dies.
+	var status *StatusError
+	if errors.As(err, &status) && status.Status == http.StatusUnavailableForLegalReasons {
+		return Readme{Missing: true}, nil
+	}
 	if err != nil {
 		return Readme{}, err
 	}

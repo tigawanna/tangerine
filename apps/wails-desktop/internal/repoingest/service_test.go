@@ -104,6 +104,9 @@ func (e *fakeEmbedder) Embed(context.Context, string) ([]float32, error) {
 	v[0] = 1
 	return v, nil
 }
+func (e *fakeEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
+	return e.Embed(context.Background(), "")
+}
 
 // queue runs jobs in order, honouring dedup keys, in place of worker.JobQueueService.
 type queue struct {

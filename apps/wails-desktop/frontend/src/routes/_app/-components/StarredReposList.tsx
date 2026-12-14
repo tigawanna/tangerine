@@ -1,18 +1,26 @@
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { DataPager } from "@/components/data-pager";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  type IngestStatus,
-  type ListedRepo,
   RepoPageSize,
   repoListQueryOptions,
   useIngestStatus,
   useRefreshLatest,
+  useSearchRepos,
   useStartIngest,
+  type IngestStatus,
+  type ListedRepo,
+  type SearchedRepo,
 } from "@/data-access-layer/github/repos";
-import { useQuery } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { RefreshCw, Search } from "lucide-react";
+import { Activity, useEffect, useState, type ReactNode } from "react";
+import { IngestActivity } from "./IngestActivity";
+import { splitRepoFullName } from "./repo-format";
+import { RepoSearchResults } from "./search/RepoSearchResults";
+import { useDebouncedValue } from "./search/use-debounced-value";
 import { StarredRepoCard } from "./StarredRepoCard";
 
 /**
@@ -22,9 +30,23 @@ import { StarredRepoCard } from "./StarredRepoCard";
  */
 export function StarredReposList() {
   const [page, setPage] = useState(0);
-  const repos = useQuery(repoListQueryOptions("star", page * RepoPageSize));
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const searching = search.trim().length > 0;
+  // The stars page only searches stars; the global palette covers everything.
+  const searchResults = useSearchRepos(debouncedSearch, "star");
+  const navigate = useNavigate();
+  const repos = useQuery({
+    ...repoListQueryOptions("star", page * RepoPageSize),
+    placeholderData: keepPreviousData,
+  });
   const status = useIngestStatus();
   const total = status.data?.counts.starred ?? 0;
+
+  function openRepo(hit: SearchedRepo) {
+    const { owner, name } = splitRepoFullName(hit.repo.fullName);
+    void navigate({ to: "/stars/$owner/$repoName", params: { owner, repoName: name } });
+  }
 
   // A prune or a purge can shrink the list under the current page.
   useEffect(() => {
@@ -47,6 +69,7 @@ export function StarredReposList() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <IngestActivity status={status.data} />
           <Button
             type="button"
             size="sm"
@@ -74,6 +97,21 @@ export function StarredReposList() {
         </div>
       </header>
 
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-base-content/40"
+          aria-hidden
+        />
+        <Input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search your stars by meaning…"
+          className="pl-9"
+          data-test="repos-search"
+        />
+      </div>
+
       <IngestBanner
         status={status.data}
         error={status.error ? String(status.error) : null}
@@ -82,13 +120,27 @@ export function StarredReposList() {
         }
       />
 
-      <StarredRepoList
-        repos={repos.data ?? []}
-        isPending={repos.isPending}
-        error={repos.error ? String(repos.error) : null}
-      />
+      <Activity mode={searching ? "hidden" : "visible"}>
+        <StarredRepoList
+          repos={repos.data ?? []}
+          isPending={repos.isPending}
+          error={repos.error ? String(repos.error) : null}
+        />
+      </Activity>
 
-      {status.data ? (
+      <Activity mode={searching ? "visible" : "hidden"}>
+        <div className="border-y border-base-content/10 py-2" data-test="repos-search-panel">
+          <RepoSearchResults
+            hits={searchResults.data ?? []}
+            isPending={searchResults.isPending || searchResults.isFetching}
+            error={searchResults.error ? String(searchResults.error) : null}
+            query={search}
+            onSelect={openRepo}
+          />
+        </div>
+      </Activity>
+
+      {!searching && status.data ? (
         <DataPager
           page={page}
           pageSize={RepoPageSize}
@@ -133,14 +185,6 @@ function IngestBanner({
       <Banner tone="warn" testId="ingest-rate-limited">
         GitHub rate limit ({status.rateLimitReason || "wait"}) — resuming after{" "}
         {formatIngestDate(status.rateLimitedUntil)}.
-      </Banner>
-    );
-  }
-  if (status.running) {
-    const queued = status.queue.waiting + status.queue.delayed + status.queue.running;
-    return (
-      <Banner tone="info" testId="ingest-running">
-        Ingesting repositories… {queued} job{queued === 1 ? "" : "s"} in the queue.
       </Banner>
     );
   }

@@ -241,6 +241,62 @@ func (s *Store) RelatedRepos(ctx context.Context, viewer string, id int64, model
 	return out, nil
 }
 
+// MaxSearchRepos caps one semantic search: the palette shows a short ranked
+// list, not the whole library.
+const MaxSearchRepos = 50
+
+// SearchedRepo is one semantic-search hit: the repo and how close it sits to
+// the query (1 is identical, 0 is unrelated). Repo.StarredAt is set when the
+// viewer starred it, which is also how the UI tells owned from starred.
+type SearchedRepo struct {
+	Repo       ListedRepo `json:"repo"`
+	Similarity float64    `json:"similarity"`
+}
+
+// SearchRepos returns viewer's repos nearest to queryVector by cosine
+// similarity of model's chunk-0 embeddings. rel "" searches owned and starred
+// repos; Owner or Star narrows it. An empty vector list means "nothing can
+// match yet" and comes back empty rather than erroring, because that is the
+// normal state before the first embed job runs.
+func (s *Store) SearchRepos(ctx context.Context, viewer, model string, rel Relation, queryVector []float32, limit int) ([]SearchedRepo, error) {
+	if len(queryVector) != EmbeddingDims {
+		return nil, fmt.Errorf("store: query vector has %d dims, want %d", len(queryVector), EmbeddingDims)
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > MaxSearchRepos {
+		limit = MaxSearchRepos
+	}
+	rows, err := s.q.SearchRepos(ctx, storegen.SearchReposParams{
+		Viewer:      viewer,
+		QueryVector: vectorJSON(queryVector),
+		Model:       model,
+		Relation:    string(rel),
+		MaxResults:  int64(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SearchedRepo, 0, len(rows))
+	for _, row := range rows {
+		// sqlc cannot know vec_distance_cosine's return type, so the driver's
+		// REAL comes back as any. Skip rather than guess if it ever changes.
+		distance, ok := row.Distance.(float64)
+		if !ok {
+			continue
+		}
+		out = append(out, SearchedRepo{
+			Repo: listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl, row.Language,
+				row.Topics, row.Stars, row.Forks, row.Private, row.Fork, row.Archived,
+				row.PushedAt, row.StarredAt, row.HasReadme),
+			// Distance 0 is identical, 2 opposite: report similarity in [0, 1].
+			Similarity: math.Max(0, math.Min(1, 1-distance)),
+		})
+	}
+	return out, nil
+}
+
 // decodeFloat32Vector reads ext/vec's little-endian float32 blob.
 func decodeFloat32Vector(blob []byte) []float32 {
 	vector := make([]float32, len(blob)/4)

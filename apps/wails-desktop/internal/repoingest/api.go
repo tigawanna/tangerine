@@ -2,8 +2,10 @@ package repoingest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
@@ -112,6 +114,40 @@ func (s *RepoIngestService) Related(id int64, limit int) ([]store.RelatedRepo, e
 		return nil, errNoStore
 	}
 	return db.RelatedRepos(ctx, viewer, id, s.d.Embedder.Model(), limit)
+}
+
+// Search embeds a natural-language query on-device and returns the viewer's
+// repos nearest to it, optionally narrowed to one relation ("" searches owned
+// and starred). Local only: no GitHub request, the model runs in this process.
+func (s *RepoIngestService) Search(query string, relation string, limit int) ([]store.SearchedRepo, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []store.SearchedRepo{}, nil
+	}
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return nil, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return nil, errNoStore
+	}
+	rel := store.Relation(relation)
+	if rel != "" && rel != store.Owner && rel != store.Star {
+		return nil, fmt.Errorf("repoingest: unknown relation %q", relation)
+	}
+	// The first search also loads the model (seconds), so this is more
+	// generous than the list reads' 10s; one inference after that is quick.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	vector, err := s.d.Embedder.EmbedQuery(ctx, query)
+	if errors.Is(err, ErrEmbedderNotReady) {
+		return nil, errors.New("no embedding model is ready yet: download one on the Embeddings page")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return db.SearchRepos(ctx, viewer, s.d.Embedder.Model(), rel, vector, limit)
 }
 
 // EmbedMissing queues an embed job for every stored repo without a vector

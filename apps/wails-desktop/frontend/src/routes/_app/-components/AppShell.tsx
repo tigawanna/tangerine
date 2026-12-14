@@ -3,6 +3,7 @@
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Outlet } from "@tanstack/react-router";
+import { GlobalSearch } from "./search/GlobalSearch";
 import { useShellCommands } from "./shell/hooks/use-shell-commands";
 import { useShellShortcuts } from "./shell/hooks/use-shell-shortcuts";
 import { useTabSync } from "./shell/hooks/use-tab-sync";
@@ -39,6 +40,9 @@ function ShellBody() {
         />
         <div className="h-full min-w-0 flex-1">
           <TabStrip commands={commands} />
+        </div>
+        <div className="mr-2 flex shrink-0 items-center">
+          <GlobalSearch />
         </div>
       </div>
       <main className="@container/main flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-auto p-4 md:p-6">

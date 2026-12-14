@@ -71,3 +71,27 @@ JOIN repo_links l
 WHERE re.model = sqlc.arg(model) AND re.chunk = 0 AND re.repo_id != sqlc.arg(repo_id)
 ORDER BY distance
 LIMIT sqlc.arg(max_results);
+
+-- name: SearchRepos :many
+-- Semantic search: the viewer's repos nearest to a query vector. relation ''
+-- searches owned and starred; 'owner'/'star' narrows it. EXISTS keeps a repo
+-- linked by both relations to one row, and the starred_at subquery is the same
+-- trick RepoDetail uses for the same reason.
+-- vec_distance_cosine comes from ext/vec: 0 is identical, 2 is opposite.
+SELECT
+	r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
+	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
+	(SELECT l.starred_at FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star') AS starred_at,
+	(r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	vec_distance_cosine(re.embedding, vec_f32(sqlc.arg(query_vector))) AS distance
+FROM repo_embeddings re
+JOIN repos r ON r.id = re.repo_id
+WHERE re.model = sqlc.arg(model) AND re.chunk = 0
+	AND EXISTS (
+		SELECT 1 FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer)
+			AND (sqlc.arg(relation) = '' OR l.relation = sqlc.arg(relation))
+	)
+ORDER BY distance
+LIMIT sqlc.arg(max_results);

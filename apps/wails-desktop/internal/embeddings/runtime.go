@@ -175,6 +175,13 @@ func (r *LiteRTRuntime) Embed(ctx context.Context, text string) ([]float32, erro
 	return tensor.L2Normalize(vector), nil
 }
 
+// EmbedQuery is Embed for a plain .tflite model: there is no tokenizer here,
+// so the query-side instruction cannot be applied. The model sees the raw
+// text either way.
+func (r *LiteRTRuntime) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	return r.Embed(ctx, text)
+}
+
 // Close releases the compiled model. It is safe to call more than once.
 func (r *LiteRTRuntime) Close() error {
 	r.mu.Lock()

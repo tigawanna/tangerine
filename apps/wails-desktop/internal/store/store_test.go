@@ -351,3 +351,84 @@ func TestRepoDetailAndRelatedRepos(t *testing.T) {
 		t.Fatalf("related for unembedded = %+v, %v; want empty", empty, err)
 	}
 }
+
+// SearchRepos ranks the viewer's embedded repos against a query vector, keeps
+// a repo linked by both relations to one row, and honours the relation filter.
+func TestSearchRepos(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	starredAt := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
+	// Repo 1 is owned, 2 starred, 3 both.
+	if _, err := db.SaveIngestPage(ctx, viewer, Owner, "r1", 1, []Listed{
+		{Repo: github.Repo{ID: 1, FullName: "o/one", Owner: github.Owner{Login: "o"}}},
+		{Repo: github.Repo{ID: 3, FullName: "o/three", Owner: github.Owner{Login: "o"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveIngestPage(ctx, viewer, Star, "r2", 1, []Listed{
+		{Repo: github.Repo{ID: 2, FullName: "o/two", Owner: github.Owner{Login: "o"}}, StarredAt: &starredAt},
+		{Repo: github.Repo{ID: 3, FullName: "o/three", Owner: github.Owner{Login: "o"}}, StarredAt: &starredAt},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Query points along the first axis: 1 is identical, 2 is nearby, 3 is
+	// orthogonal to it.
+	query := make([]float32, EmbeddingDims)
+	query[0] = 1
+	near := make([]float32, EmbeddingDims)
+	near[0], near[1] = 0.9, 0.1
+	orthogonal := make([]float32, EmbeddingDims)
+	orthogonal[1] = 1
+	for id, vector := range map[int64][]float32{1: query, 2: near, 3: orthogonal} {
+		if err := db.SaveEmbedding(ctx, id, "model", 0, "h", vector); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	all, err := db.SearchRepos(ctx, viewer, "model", "", query, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].Repo.ID != 1 || all[1].Repo.ID != 2 || all[2].Repo.ID != 3 {
+		t.Fatalf("all = %+v, want 1, 2, 3", all)
+	}
+	if all[0].Similarity < 0.99 || all[2].Similarity > all[1].Similarity {
+		t.Fatalf("similarities = %+v", all)
+	}
+	// Repo 3 is both owned and starred: one row, and the star link wins.
+	if all[2].Repo.StarredAt == nil {
+		t.Fatalf("repo 3 should be marked starred: %+v", all[2].Repo)
+	}
+
+	starred, err := db.SearchRepos(ctx, viewer, "model", Star, query, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(starred) != 2 || starred[0].Repo.ID != 2 || starred[1].Repo.ID != 3 {
+		t.Fatalf("starred = %+v, want 2, 3", starred)
+	}
+
+	owned, err := db.SearchRepos(ctx, viewer, "model", Owner, query, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(owned) != 2 || owned[0].Repo.ID != 1 || owned[1].Repo.ID != 3 {
+		t.Fatalf("owned = %+v, want 1, 3", owned)
+	}
+
+	// Another viewer is not linked to anything, and a wrong-width vector is
+	// a programming error, not an empty result.
+	if other, err := db.SearchRepos(ctx, "u2", "model", "", query, 10); err != nil || len(other) != 0 {
+		t.Fatalf("other viewer = %+v, %v; want empty", other, err)
+	}
+	if _, err := db.SearchRepos(ctx, viewer, "model", "", []float32{1}, 10); err == nil {
+		t.Fatal("short query vector should fail")
+	}
+}

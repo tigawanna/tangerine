@@ -138,14 +138,27 @@ func (m *EmbeddingGemmaModel) Prepare(ctx context.Context) error {
 }
 
 // Embed turns text into a unit-length 768-d vector, downloading and loading
-// the model on first use.
+// the model on first use. It is the document side of the model: use
+// EmbedQuery for a search query.
 func (m *EmbeddingGemmaModel) Embed(ctx context.Context, text string) ([]float32, error) {
+	return m.embedText(ctx, text, false)
+}
+
+// EmbedQuery embeds a search query. EmbeddingGemma is asymmetric: a query
+// carries a task instruction that documents do not, and embedding it like a
+// document still returns neighbours, just noticeably worse ones.
+func (m *EmbeddingGemmaModel) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	return m.embedText(ctx, text, true)
+}
+
+// embedText is Embed and EmbedQuery's shared path: lock, prepare, encode.
+func (m *EmbeddingGemmaModel) embedText(ctx context.Context, text string, query bool) ([]float32, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.prepareLocked(ctx); err != nil {
 		return nil, err
 	}
-	return m.embedLocked(ctx, text)
+	return m.embedLocked(ctx, text, query)
 }
 
 // Close releases the compiled models. It is safe to call more than once.
@@ -353,9 +366,17 @@ func (m *EmbeddingGemmaModel) extractModel(bundle *LitertLMBundle, dir, fileName
 	return modelPath, info, nil
 }
 
+// embeddingGemmaQueryPrompt is the instruction EmbeddingGemma was trained to
+// see in front of a search query. Documents get no instruction, which is what
+// makes the model asymmetric.
+const embeddingGemmaQueryPrompt = "task: search result | query: "
+
 // embedLocked tokenizes, embeds each token, runs the transformer and
 // L2-normalizes the result. The caller holds m.mu and m.ready is true.
-func (m *EmbeddingGemmaModel) embedLocked(ctx context.Context, text string) ([]float32, error) {
+func (m *EmbeddingGemmaModel) embedLocked(ctx context.Context, text string, query bool) ([]float32, error) {
+	if query {
+		text = embeddingGemmaQueryPrompt + text
+	}
 	tokenIDs := m.tokenizer.EncodeDocument(text)
 	if len(tokenIDs) > m.encoderSequence {
 		// Keep BOS and make the cut-off document end on EOS, like a full one.

@@ -11,5 +11,6 @@ export type {
     ListedRepo,
     RelatedRepo,
     RepoCounts,
-    RepoDetail
+    RepoDetail,
+    SearchedRepo
 } from "./models.js";

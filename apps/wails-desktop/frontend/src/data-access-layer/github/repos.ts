@@ -7,6 +7,7 @@ import type {
   ListedRepo,
   RelatedRepo,
   RepoDetail,
+  SearchedRepo,
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/store";
 import {
   keepPreviousData,
@@ -18,10 +19,13 @@ import {
 } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
 
-export type { IngestStatus, ListedRepo, RelatedRepo, RepoDetail };
+export type { IngestStatus, ListedRepo, RelatedRepo, RepoDetail, SearchedRepo };
 
 /** The two relations the ingest crawls. Both are read from the local store. */
 export type RepoRelation = "owner" | "star";
+
+/** Search relation filter: "" searches everything, otherwise one relation. */
+export type SearchRelation = "" | RepoRelation;
 
 export const ingestStatusQueryOptions = queryOptions({
   queryKey: ["repos", "status"],
@@ -114,4 +118,23 @@ export function useRepoDetail(fullName: string) {
 
 export function useRelatedRepos(id: number, limit = 8) {
   return useQuery(relatedReposQueryOptions(id, limit));
+}
+
+/**
+ * Semantic search: the query is embedded on-device in Go, then the store ranks
+ * the viewer's repos by cosine similarity. Disabled on an empty query, and
+ * keeps the previous hits while the next query embeds.
+ */
+export function searchReposQueryOptions(query: string, relation: SearchRelation, limit = 20) {
+  return queryOptions({
+    queryKey: ["repos", "search", query, relation, limit],
+    queryFn: () => RepoIngestService.Search(query, relation, limit),
+    enabled: query.trim().length > 0,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSearchRepos(query: string, relation: SearchRelation, limit = 20) {
+  return useQuery(searchReposQueryOptions(query, relation, limit));
 }

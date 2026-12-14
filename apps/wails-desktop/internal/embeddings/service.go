@@ -10,6 +10,8 @@ type EmbeddingRuntime interface {
 	Configured() bool
 	Prepare(ctx context.Context) error
 	Embed(ctx context.Context, text string) ([]float32, error)
+	// EmbedQuery embeds search-query text: same space, query-side prompt.
+	EmbedQuery(ctx context.Context, text string) ([]float32, error)
 	Status() Progress
 	Close() error
 }

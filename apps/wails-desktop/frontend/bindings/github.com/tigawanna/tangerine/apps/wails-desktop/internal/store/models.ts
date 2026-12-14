@@ -103,3 +103,13 @@ export interface RepoDetail {
      */
     "readme": string | null;
 }
+
+/**
+ * SearchedRepo is one semantic-search hit: the repo and how close it sits to
+ * the query (1 is identical, 0 is unrelated). Repo.StarredAt is set when the
+ * viewer starred it, which is also how the UI tells owned from starred.
+ */
+export interface SearchedRepo {
+    "repo": ListedRepo;
+    "similarity": number;
+}

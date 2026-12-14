@@ -16,19 +16,19 @@ import {
 import { Browser } from "@wailsio/runtime";
 import { GitFork, RefreshCw, Star } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { IngestActivity } from "./IngestActivity";
 
 /** Shared UI for /repos (owned) and /stars (starred). */
 export function RepoList({ relation, title }: { relation: RepoRelation; title: string }) {
   const [page, setPage] = useState(0);
   //  useRepoList(relation, page * RepoPageSize);
-  const repos = useQuery(repoListQueryOptions(relation, page * RepoPageSize));
+  const repos = useQuery({
+    ...repoListQueryOptions(relation, page * RepoPageSize),
+    placeholderData: keepPreviousData,
+  });
   const status = useIngestStatus();
-  const total = status.data
-    ? relation === "owner"
-      ? status.data.counts.owned
-      : status.data.counts.starred
-    : 0;
+  const total = status.data?.counts.owned ?? 0;
 
   // A prune or a purge can shrink the list under the current page.
   useEffect(() => {
@@ -53,6 +53,7 @@ export function RepoList({ relation, title }: { relation: RepoRelation; title: s
           <p className="text-base-content/60 text-sm">{description}</p>
         </div>
         <div className="flex items-center gap-2">
+          <IngestActivity status={status.data} />
           <Button
             type="button"
             size="sm"
@@ -135,14 +136,6 @@ function IngestBanner({
       <Banner tone="warn" testId="ingest-rate-limited">
         GitHub rate limit ({status.rateLimitReason || "wait"}) — resuming after{" "}
         {formatDate(status.rateLimitedUntil)}.
-      </Banner>
-    );
-  }
-  if (status.running) {
-    const queued = status.queue.waiting + status.queue.delayed + status.queue.running;
-    return (
-      <Banner tone="info" testId="ingest-running">
-        Ingesting repositories… {queued} job{queued === 1 ? "" : "s"} in the queue.
       </Banner>
     );
   }

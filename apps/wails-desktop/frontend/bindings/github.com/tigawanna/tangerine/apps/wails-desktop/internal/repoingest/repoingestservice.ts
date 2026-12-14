@@ -77,6 +77,15 @@ export function Related(id: number, limit: number): $CancellablePromise<store$0.
 }
 
 /**
+ * Search embeds a natural-language query on-device and returns the viewer's
+ * repos nearest to it, optionally narrowed to one relation ("" searches owned
+ * and starred). Local only: no GitHub request, the model runs in this process.
+ */
+export function Search(query: string, relation: string, limit: number): $CancellablePromise<store$0.SearchedRepo[] | null> {
+    return $Call.ByID(3783332109, query, relation, limit);
+}
+
+/**
  * StartIngest crawls the viewer's own and starred repos. A crawl that is still
  * open (running, or stopped by a restart or error) resumes from its last
  * page; a finished one starts over, refreshing everything. Calling it twice

@@ -44,7 +44,8 @@ type QueuedJob struct {
 type JobHandler func(ctx context.Context, job QueuedJob) error
 
 // JobQueueService owns the queue database and the consume loop. It is a Wails
-// service for its lifecycle only: it binds no methods to the WebView yet.
+// service for its lifecycle, plus the read-only activity view the embeddings
+// page uses (Activity, DeadJobs, and the dead-letter actions).
 type JobQueueService struct {
 	path string
 	log  *slog.Logger
@@ -112,6 +113,9 @@ type Stats struct {
 	Delayed int `json:"delayed"` // waiting out a delay or retry
 	Running int `json:"running"`
 	Dead    int `json:"dead"` // gave up after repeated failures
+	// OldestWaitMs is how long the oldest due message has waited to be
+	// taken: when it grows, nothing is consuming.
+	OldestWaitMs int64 `json:"oldestWaitMs"`
 }
 
 // QueueStats reports the backlog.
@@ -129,8 +133,82 @@ func QueueStats(ctx context.Context, s *JobQueueService) (Stats, error) {
 		out.Delayed += sub.Delayed
 		out.Running += sub.Held
 		out.Dead += sub.Dead
+		if wait := sub.OldestWait.Milliseconds(); wait > out.OldestWaitMs {
+			out.OldestWaitMs = wait
+		}
 	}
 	return out, nil
+}
+
+// Activity reports the queue's backlog to the WebView. Bound: the embeddings
+// page polls it to show what the worker is doing.
+func (s *JobQueueService) Activity() (Stats, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return QueueStats(ctx, s)
+}
+
+// DeadJob is one message the queue gave up on.type DeadJob struct {
+	ID      int64  `json:"id"`
+	Kind    string `json:"kind"`
+	Payload string `json:"payload"`
+	Error   string `json:"error"`
+	DeadAt  string `json:"deadAt"`
+}
+
+// DeadJobs lists up to limit dead messages, oldest first. Bound: the
+// embeddings page shows them with requeue and delete actions.
+func (s *JobQueueService) DeadJobs(limit int) ([]DeadJob, error) {
+	if s.q == nil {
+		return nil, errors.New("worker: not started")
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	messages, err := s.q.Dead(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DeadJob, 0, len(messages))
+	for _, message := range messages {
+		var job QueuedJob
+		_ = json.Unmarshal(message.Body, &job)
+		dead := DeadJob{
+			ID:      message.ID,
+			Kind:    job.Kind,
+			Payload: string(job.Payload),
+			Error:   message.Error,
+		}
+		if !message.DeadAt.IsZero() {
+			dead.DeadAt = message.DeadAt.UTC().Format(time.RFC3339)
+		}
+		out = append(out, dead)
+	}
+	return out, nil
+}
+
+// RequeueDead puts dead messages back in the queue and returns how many
+// moved. Bound: after a fix (or a model download), the page can retry them.
+func (s *JobQueueService) RequeueDead(ids []int64) (int, error) {
+	if s.q == nil {
+		return 0, errors.New("worker: not started")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return s.q.Requeue(ctx, ids)
+}
+
+// DeleteDead drops dead messages for good and returns how many went away.
+// Bound: a job that can never succeed should not sit in the queue forever.
+func (s *JobQueueService) DeleteDead(ids []int64) (int, error) {
+	if s.q == nil {
+		return 0, errors.New("worker: not started")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return s.q.Delete(ctx, ids)
 }
 
 // Enqueue publishes a job. The message is on disk when it returns.
@@ -207,8 +285,11 @@ func (s *JobQueueService) dispatchQueuedJob(ctx context.Context, m *queue.Messag
 	handler, ok := s.handlers[queuedJob.Kind]
 	s.mu.RUnlock()
 	if !ok {
-		s.log.Warn("no job handler registered; will retry", "id", m.ID, "kind", queuedJob.Kind)
-		return fmt.Errorf("worker: no job handler for %q", queuedJob.Kind)
+		// A kind with no handler comes from an older build (e.g. a renamed
+		// job): no retry can register one, so drop it instead of letting it
+		// bounce in the backoff for hours.
+		s.log.Warn("dropping job with no registered handler", "id", m.ID, "kind", queuedJob.Kind)
+		return nil
 	}
 	return handler(ctx, queuedJob)
 }
