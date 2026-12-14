@@ -82,6 +82,38 @@ func (s *RepoIngestService) List(relation string, limit, offset int) ([]store.Li
 	return db.ListRepos(ctx, viewer, rel, limit, offset)
 }
 
+// Detail returns one stored repo with its README and metadata for the detail
+// page, looked up by "owner/name". A local store read like List: no GitHub request.
+func (s *RepoIngestService) Detail(fullName string) (store.RepoDetail, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return store.RepoDetail{}, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return store.RepoDetail{}, errNoStore
+	}
+	return db.RepoDetail(ctx, viewer, fullName)
+}
+
+// Related returns the viewer's starred repos nearest to id in the current
+// embedding model's space. Empty until this repo (and others) are embedded.
+func (s *RepoIngestService) Related(id int64, limit int) ([]store.RelatedRepo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return nil, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return nil, errNoStore
+	}
+	return db.RelatedRepos(ctx, viewer, id, s.d.Embedder.Model(), limit)
+}
+
 // EmbedMissing queues an embed job for every stored repo without a vector
 // from the current model: run it once a real Embedder is in place.
 func (s *RepoIngestService) EmbedMissing() (int, error) {

@@ -176,6 +176,96 @@ func (q *Queries) ListEmbeddingRows(ctx context.Context, arg ListEmbeddingRowsPa
 	return items, nil
 }
 
+const relatedRepos = `-- name: RelatedRepos :many
+SELECT
+	r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
+	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
+	l.starred_at, (r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
+	vec_distance_cosine(re.embedding, own.embedding) AS distance
+FROM repo_embeddings re
+JOIN repo_embeddings own
+	ON own.repo_id = ?1 AND own.model = ?2 AND own.chunk = 0
+JOIN repos r ON r.id = re.repo_id
+JOIN repo_links l
+	ON l.repo_id = r.id AND l.viewer = ?3 AND l.relation = 'star'
+WHERE re.model = ?2 AND re.chunk = 0 AND re.repo_id != ?1
+ORDER BY distance
+LIMIT ?4
+`
+
+type RelatedReposParams struct {
+	RepoID     int64
+	Model      string
+	Viewer     string
+	MaxResults int64
+}
+
+type RelatedReposRow struct {
+	ID          int64
+	FullName    string
+	Description sql.NullString
+	HtmlUrl     string
+	Language    sql.NullString
+	Topics      string
+	Stars       int64
+	Forks       int64
+	Private     int64
+	Fork        int64
+	Archived    int64
+	PushedAt    sql.NullString
+	StarredAt   sql.NullString
+	HasReadme   interface{}
+	Distance    interface{}
+}
+
+// The viewer's starred repos nearest to one repo in embedding space.
+// vec_distance_cosine comes from ext/vec: 0 is identical, 2 is opposite.
+// The own join returns no rows when the repo has no embedding yet, so the
+// caller gets an empty list instead of a NULL distance.
+func (q *Queries) RelatedRepos(ctx context.Context, arg RelatedReposParams) ([]RelatedReposRow, error) {
+	rows, err := q.db.QueryContext(ctx, relatedRepos,
+		arg.RepoID,
+		arg.Model,
+		arg.Viewer,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RelatedReposRow{}
+	for rows.Next() {
+		var i RelatedReposRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FullName,
+			&i.Description,
+			&i.HtmlUrl,
+			&i.Language,
+			&i.Topics,
+			&i.Stars,
+			&i.Forks,
+			&i.Private,
+			&i.Fork,
+			&i.Archived,
+			&i.PushedAt,
+			&i.StarredAt,
+			&i.HasReadme,
+			&i.Distance,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveEmbedding = `-- name: SaveEmbedding :exec
 INSERT INTO repo_embeddings (repo_id, model, chunk, content_hash, embedding, embedded_at)
 VALUES (?, ?, ?, ?, vec_f32(?), ?)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -271,5 +272,82 @@ func TestEmbeddingRowsAndPurge(t *testing.T) {
 	remaining, err := db.EmbeddingRows(ctx, "", false, 50, 0)
 	if err != nil || remaining.Total != 1 {
 		t.Fatalf("remaining = %+v, %v", remaining, err)
+	}
+}
+
+// RepoDetail reads one repo with its README, and RelatedRepos ranks the
+// viewer's starred repos by cosine similarity of their embeddings.
+func TestRepoDetailAndRelatedRepos(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	starredAt := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
+	description := "a tiny repo"
+	if err := db.StartIngestRun(ctx, viewer, Star, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	items := []Listed{
+		{Repo: github.Repo{
+			ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"},
+			Description: &description, Topics: []string{"go", "sqlite"},
+			HTMLURL: "https://github.com/o/a", StargazersCount: 7,
+		}, StarredAt: &starredAt},
+		{Repo: github.Repo{ID: 2, FullName: "o/b", Owner: github.Owner{Login: "o"}}},
+		{Repo: github.Repo{ID: 3, FullName: "o/c", Owner: github.Owner{Login: "o"}}},
+	}
+	if _, err := db.SaveIngestPage(ctx, viewer, Star, "r1", 1, items); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveReadme(ctx, 1, github.Readme{Text: "# A\nhello", ETag: "e1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	detail, err := db.RepoDetail(ctx, viewer, "o/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.FullName != "o/a" || detail.Stars != 7 || len(detail.Topics) != 2 {
+		t.Fatalf("detail = %+v", detail)
+	}
+	if detail.Readme == nil || *detail.Readme != "# A\nhello" || !detail.HasReadme {
+		t.Fatalf("readme = %v, has = %v", detail.Readme, detail.HasReadme)
+	}
+	if detail.StarredAt == nil || detail.Description == nil || *detail.Description != description {
+		t.Fatalf("detail metadata = %+v", detail)
+	}
+	// The repo is in viewer's library, not everyone's.
+	if _, err := db.RepoDetail(ctx, "u2", "o/a"); !errors.Is(err, ErrNoRepo) {
+		t.Fatalf("other viewer err = %v, want ErrNoRepo", err)
+	}
+
+	// Repo 2 points almost the same way as 1; repo 3 is orthogonal.
+	near := make([]float32, EmbeddingDims)
+	near[0] = 0.9
+	near[1] = 0.1
+	orthogonal := make([]float32, EmbeddingDims)
+	orthogonal[1] = 1
+	same := make([]float32, EmbeddingDims)
+	same[0] = 1
+	for id, vector := range map[int64][]float32{1: same, 2: near, 3: orthogonal} {
+		if err := db.SaveEmbedding(ctx, id, "model", 0, "h", vector); err != nil {
+			t.Fatal(err)
+		}
+	}
+	related, err := db.RelatedRepos(ctx, viewer, 1, "model", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(related) != 2 || related[0].Repo.ID != 2 || related[0].Similarity <= related[1].Similarity {
+		t.Fatalf("related = %+v, want repo 2 first", related)
+	}
+	// A repo without a vector has nothing to compare against.
+	empty, err := db.RelatedRepos(ctx, viewer, 99, "model", 8)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("related for unembedded = %+v, %v; want empty", empty, err)
 	}
 }

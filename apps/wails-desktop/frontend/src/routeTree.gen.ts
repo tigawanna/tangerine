@@ -17,6 +17,7 @@ import { Route as AppProfileIndexRouteImport } from './routes/_app/profile/index
 import { Route as AppReposIndexRouteImport } from './routes/_app/repos/index'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppStarsIndexRouteImport } from './routes/_app/stars/index'
+import { Route as AppStarsOwnerRepoNameIndexRouteImport } from './routes/_app/stars/$owner/$repoName/index'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -57,6 +58,12 @@ const AppStarsIndexRoute = AppStarsIndexRouteImport.update({
   path: '/stars/',
   getParentRoute: () => AppLayoutRoute,
 } as any)
+const AppStarsOwnerRepoNameIndexRoute =
+  AppStarsOwnerRepoNameIndexRouteImport.update({
+    id: '/stars/$owner/$repoName/',
+    path: '/stars/$owner/$repoName/',
+    getParentRoute: () => AppLayoutRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -66,6 +73,7 @@ export interface FileRoutesByFullPath {
   '/repos/': typeof AppReposIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/stars/': typeof AppStarsIndexRoute
+  '/stars/$owner/$repoName/': typeof AppStarsOwnerRepoNameIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -75,6 +83,7 @@ export interface FileRoutesByTo {
   '/repos': typeof AppReposIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/stars': typeof AppStarsIndexRoute
+  '/stars/$owner/$repoName': typeof AppStarsOwnerRepoNameIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -86,6 +95,7 @@ export interface FileRoutesById {
   '/_app/repos/': typeof AppReposIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/stars/': typeof AppStarsIndexRoute
+  '/_app/stars/$owner/$repoName/': typeof AppStarsOwnerRepoNameIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -97,6 +107,7 @@ export interface FileRouteTypes {
     | '/repos/'
     | '/settings/'
     | '/stars/'
+    | '/stars/$owner/$repoName/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -106,6 +117,7 @@ export interface FileRouteTypes {
     | '/repos'
     | '/settings'
     | '/stars'
+    | '/stars/$owner/$repoName'
   id:
     | '__root__'
     | '/'
@@ -116,6 +128,7 @@ export interface FileRouteTypes {
     | '/_app/repos/'
     | '/_app/settings/'
     | '/_app/stars/'
+    | '/_app/stars/$owner/$repoName/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -182,6 +195,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStarsIndexRouteImport
       parentRoute: typeof AppLayoutRoute
     }
+    '/_app/stars/$owner/$repoName/': {
+      id: '/_app/stars/$owner/$repoName/'
+      path: '/stars/$owner/$repoName'
+      fullPath: '/stars/$owner/$repoName/'
+      preLoaderRoute: typeof AppStarsOwnerRepoNameIndexRouteImport
+      parentRoute: typeof AppLayoutRoute
+    }
   }
 }
 
@@ -191,6 +211,7 @@ interface AppLayoutRouteChildren {
   AppReposIndexRoute: typeof AppReposIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppStarsIndexRoute: typeof AppStarsIndexRoute
+  AppStarsOwnerRepoNameIndexRoute: typeof AppStarsOwnerRepoNameIndexRoute
 }
 
 const AppLayoutRouteChildren: AppLayoutRouteChildren = {
@@ -199,6 +220,7 @@ const AppLayoutRouteChildren: AppLayoutRouteChildren = {
   AppReposIndexRoute: AppReposIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppStarsIndexRoute: AppStarsIndexRoute,
+  AppStarsOwnerRepoNameIndexRoute: AppStarsOwnerRepoNameIndexRoute,
 }
 
 const AppLayoutRouteWithChildren = AppLayoutRoute._addFileChildren(

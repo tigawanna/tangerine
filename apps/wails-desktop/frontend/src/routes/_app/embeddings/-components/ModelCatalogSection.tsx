@@ -1,6 +1,6 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import {
   useActiveEmbeddingModel,
   useDownloadEmbeddingModel,
@@ -9,7 +9,8 @@ import {
 } from "@/data-access-layer/embeddings/models";
 import { useRuntimeProgress } from "@/data-access-layer/embeddings/runtime";
 import { useEmbedMissing } from "@/data-access-layer/embeddings/vectors";
-import { Check, Download, HardDrive, RefreshCw } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 /** Human-readable file size for the model cards. */
@@ -94,39 +95,47 @@ export function ModelCatalogSection() {
         </div>
       ) : null}
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="flex flex-col gap-2">
         {catalog.map((model) => {
           const active = model.id === activeID;
           return (
             <article
               key={model.id}
-              className="flex flex-col gap-2 rounded-lg border border-base-content/10 p-4"
+              className={cn(
+                "flex items-center gap-4 rounded-lg border p-4 transition-colors",
+                active ? "border-primary/40 bg-primary/5" : "border-base-content/10",
+              )}
               data-test={`embeddings-model-${model.id}`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm font-semibold">{model.name}</h3>
-                <div className="flex items-center gap-1">
-                  {active ? (
-                    <Badge variant="default">
-                      <Check className="size-3" aria-hidden />
-                      Active
-                    </Badge>
-                  ) : null}
-                  {model.downloaded ? (
-                    <Badge variant="secondary">
-                      <HardDrive className="size-3" aria-hidden />
-                      {formatBytes(model.onDiskBytes || model.approxBytes)}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline">{formatBytes(model.approxBytes)}</Badge>
-                  )}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <h3 className="text-sm font-semibold">{model.name}</h3>
+                  <span className="text-xs text-base-content/50 tabular-nums">
+                    {formatBytes(
+                      model.downloaded ? model.onDiskBytes || model.approxBytes : model.approxBytes,
+                    )}
+                    {model.downloaded ? " on disk" : " to download"}
+                  </span>
                 </div>
+                <p className="text-sm text-base-content/60">{model.description}</p>
               </div>
-              <p className="flex-1 text-sm text-base-content/60">{model.description}</p>
-              <div className="flex items-center gap-2">
-                {model.downloaded ? null : (
+              <div className="flex shrink-0 items-center">
+                {model.downloaded ? (
+                  <Switch
+                    checked={active}
+                    disabled={select.isPending}
+                    onCheckedChange={(checked) => {
+                      // One model is always in use: turning the active one
+                      // off is ignored, turning another on switches to it.
+                      if (checked) select.mutate(model.id);
+                    }}
+                    aria-label={`Use ${model.name}`}
+                    data-test={`embeddings-select-${model.id}`}
+                  />
+                ) : (
                   <Button
                     type="button"
+                    variant="outline"
                     size="sm"
                     disabled={download.isPending || downloadingAll}
                     onClick={() => download.mutate(model.id)}
@@ -136,16 +145,6 @@ export function ModelCatalogSection() {
                     Download
                   </Button>
                 )}
-                <Button
-                  type="button"
-                  variant={active ? "outline" : "secondary"}
-                  size="sm"
-                  disabled={!model.downloaded || active || select.isPending}
-                  onClick={() => select.mutate(model.id)}
-                  data-test={`embeddings-select-${model.id}`}
-                >
-                  {active ? "In use" : "Use this model"}
-                </Button>
               </div>
             </article>
           );
@@ -154,7 +153,7 @@ export function ModelCatalogSection() {
           ? Array.from({ length: 3 }, (_, index) => (
               <div
                 key={index}
-                className="h-40 animate-pulse rounded-lg border border-base-content/10 bg-base-content/5"
+                className="h-20 animate-pulse rounded-lg border border-base-content/10 bg-base-content/5"
               />
             ))
           : null}

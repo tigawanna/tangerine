@@ -9,5 +9,7 @@ export type {
     EmbeddingModelSummary,
     IngestRunState,
     ListedRepo,
-    RepoCounts
+    RelatedRepo,
+    RepoCounts,
+    RepoDetail
 } from "./models.js";

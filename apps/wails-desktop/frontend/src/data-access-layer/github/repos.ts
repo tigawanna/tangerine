@@ -3,7 +3,11 @@ import {
   RepoIngestService,
   type IngestStatus,
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest";
-import type { ListedRepo } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/store";
+import type {
+  ListedRepo,
+  RelatedRepo,
+  RepoDetail,
+} from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/store";
 import {
   keepPreviousData,
   type QueryClient,
@@ -14,7 +18,7 @@ import {
 } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
 
-export type { IngestStatus, ListedRepo };
+export type { IngestStatus, ListedRepo, RelatedRepo, RepoDetail };
 
 /** The two relations the ingest crawls. Both are read from the local store. */
 export type RepoRelation = "owner" | "star";
@@ -80,4 +84,34 @@ export function useIngestStatus() {
 /** Stored repos for "owner" or "star", one page at a time. */
 export function useRepoList(relation: RepoRelation, offset: number) {
   return useQuery(repoListQueryOptions(relation, offset));
+}
+
+/** One stored repo with its README, for the detail page. */
+export function repoDetailQueryOptions(fullName: string) {
+  return queryOptions({
+    queryKey: ["repos", "detail", fullName],
+    queryFn: () => RepoIngestService.Detail(fullName),
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * The viewer's other starred repos nearest to id in the current embedding
+ * model's space. Empty until this repo and its neighbours are embedded.
+ */
+export function relatedReposQueryOptions(id: number, limit = 8) {
+  return queryOptions({
+    queryKey: ["repos", "related", id, limit],
+    queryFn: () => RepoIngestService.Related(id, limit),
+    staleTime: 60_000,
+  });
+}
+
+/** Detail-page reads: the repo row and its embedding neighbours. */
+export function useRepoDetail(fullName: string) {
+  return useQuery(repoDetailQueryOptions(fullName));
+}
+
+export function useRelatedRepos(id: number, limit = 8) {
+  return useQuery(relatedReposQueryOptions(id, limit));
 }

@@ -71,7 +71,8 @@ type RepoIngestDeps struct {
 	EmitProgress func(IngestProgress)
 }
 
-// RepoIngestService is bound to the WebView: Start, Status, List, EmbedMissing.
+// RepoIngestService is bound to the WebView: the repo list, detail and
+// related reads, the ingest controls, and the embedding storage view.
 type RepoIngestService struct {
 	d  RepoIngestDeps
 	db atomic.Pointer[store.Store]

@@ -43,6 +43,14 @@ export interface ListedRepo {
 }
 
 /**
+ * RelatedRepo is one repo and how close it sits to the repo being viewed.
+ */
+export interface RelatedRepo {
+    "repo": ListedRepo;
+    "similarity": number;
+}
+
+/**
  * Relation is how a viewer is linked to a repo.
  */
 export enum Relation {
@@ -64,4 +72,34 @@ export interface RepoCounts {
     "repos": number;
     "enriched": number;
     "embedded": number;
+}
+
+/**
+ * RepoDetail is one stored repo with everything its detail page shows.
+ */
+export interface RepoDetail {
+    "id": number;
+    "fullName": string;
+    "description": string | null;
+    "htmlUrl": string;
+    "homepage": string | null;
+    "language": string | null;
+    "topics": string[] | null;
+    "stars": number;
+    "forks": number;
+    "private": boolean;
+    "fork": boolean;
+    "archived": boolean;
+    "license": string | null;
+    "defaultBranch": string;
+    "createdAt": string;
+    "updatedAt": string;
+    "pushedAt": string | null;
+    "starredAt": string | null;
+    "hasReadme": boolean;
+
+    /**
+     * Readme is the full markdown text, nil when GitHub had none.
+     */
+    "readme": string | null;
 }

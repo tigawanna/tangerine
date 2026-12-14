@@ -8,19 +8,21 @@ import {
   type RepoRelation,
   type IngestStatus,
   RepoPageSize,
-  useRepoList,
   useStartIngest,
   useRefreshLatest,
   useIngestStatus,
+  repoListQueryOptions,
 } from "@/data-access-layer/github/repos";
 import { Browser } from "@wailsio/runtime";
 import { GitFork, RefreshCw, Star } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 /** Shared UI for /repos (owned) and /stars (starred). */
 export function RepoList({ relation, title }: { relation: RepoRelation; title: string }) {
   const [page, setPage] = useState(0);
-  const repos = useRepoList(relation, page * RepoPageSize);
+  //  useRepoList(relation, page * RepoPageSize);
+  const repos = useQuery(repoListQueryOptions(relation, page * RepoPageSize));
   const status = useIngestStatus();
   const total = status.data
     ? relation === "owner"
@@ -34,6 +36,7 @@ export function RepoList({ relation, title }: { relation: RepoRelation; title: s
       setPage(Math.max(0, Math.ceil(total / RepoPageSize) - 1));
     }
   }, [page, total]);
+
   const ingest = useStartIngest();
   const refresh = useRefreshLatest();
   const busy = ingest.isPending || refresh.isPending || status.data?.running;

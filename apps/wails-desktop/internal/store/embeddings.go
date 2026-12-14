@@ -193,6 +193,54 @@ func (s *Store) DeleteEmbeddingModel(ctx context.Context, model string) (int64, 
 	return s.q.DeleteEmbeddingModelRows(ctx, model)
 }
 
+// MaxRelatedRepos caps a related list: enough to browse, small enough to stay
+// a scan of one vector column.
+const MaxRelatedRepos = 24
+
+// RelatedRepo is one repo and how close it sits to the repo being viewed.
+type RelatedRepo struct {
+	Repo       ListedRepo `json:"repo"`
+	Similarity float64    `json:"similarity"`
+}
+
+// RelatedRepos returns viewer's starred repos nearest to id by cosine
+// similarity of model's chunk-0 embeddings. It is empty when id has no
+// embedding yet, which is the normal state before the embed job runs.
+func (s *Store) RelatedRepos(ctx context.Context, viewer string, id int64, model string, limit int) ([]RelatedRepo, error) {
+	if limit <= 0 {
+		limit = 8
+	}
+	if limit > MaxRelatedRepos {
+		limit = MaxRelatedRepos
+	}
+	rows, err := s.q.RelatedRepos(ctx, storegen.RelatedReposParams{
+		RepoID:     id,
+		Model:      model,
+		Viewer:     viewer,
+		MaxResults: int64(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RelatedRepo, 0, len(rows))
+	for _, row := range rows {
+		// sqlc cannot know vec_distance_cosine's return type, so the driver's
+		// REAL comes back as any. Skip rather than guess if it ever changes.
+		distance, ok := row.Distance.(float64)
+		if !ok {
+			continue
+		}
+		out = append(out, RelatedRepo{
+			Repo: listedRepo(row.ID, row.FullName, row.Description, row.HtmlUrl, row.Language,
+				row.Topics, row.Stars, row.Forks, row.Private, row.Fork, row.Archived,
+				row.PushedAt, row.StarredAt, row.HasReadme),
+			// Distance 0 is identical, 2 opposite: report similarity in [0, 1].
+			Similarity: math.Max(0, math.Min(1, 1-distance)),
+		})
+	}
+	return out, nil
+}
+
 // decodeFloat32Vector reads ext/vec's little-endian float32 blob.
 func decodeFloat32Vector(blob []byte) []float32 {
 	vector := make([]float32, len(blob)/4)

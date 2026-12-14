@@ -330,6 +330,76 @@ func (q *Queries) RepoCounts(ctx context.Context, arg RepoCountsParams) (RepoCou
 	return i, err
 }
 
+const repoDetail = `-- name: RepoDetail :one
+SELECT
+	r.id, r.full_name, r.description, r.html_url, r.homepage, r.language,
+	r.topics, r.stars, r.forks, r.private, r.fork, r.archived,
+	r.license, r.default_branch, r.created_at, r.updated_at, r.pushed_at,
+	r.readme,
+	(SELECT l.starred_at FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = ?1 AND l.relation = 'star') AS starred_at
+FROM repos r
+WHERE r.full_name = ?2
+	AND EXISTS (SELECT 1 FROM repo_links l WHERE l.repo_id = r.id AND l.viewer = ?1)
+`
+
+type RepoDetailParams struct {
+	Viewer   string
+	FullName string
+}
+
+type RepoDetailRow struct {
+	ID            int64
+	FullName      string
+	Description   sql.NullString
+	HtmlUrl       string
+	Homepage      sql.NullString
+	Language      sql.NullString
+	Topics        string
+	Stars         int64
+	Forks         int64
+	Private       int64
+	Fork          int64
+	Archived      int64
+	License       sql.NullString
+	DefaultBranch string
+	CreatedAt     string
+	UpdatedAt     string
+	PushedAt      sql.NullString
+	Readme        sql.NullString
+	StarredAt     sql.NullString
+}
+
+// Everything the detail page shows for one stored repo, including the README.
+// The starred_at subquery keeps the row single even when viewer both owns and
+// starred the repo (two repo_links rows).
+func (q *Queries) RepoDetail(ctx context.Context, arg RepoDetailParams) (RepoDetailRow, error) {
+	row := q.db.QueryRowContext(ctx, repoDetail, arg.Viewer, arg.FullName)
+	var i RepoDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.FullName,
+		&i.Description,
+		&i.HtmlUrl,
+		&i.Homepage,
+		&i.Language,
+		&i.Topics,
+		&i.Stars,
+		&i.Forks,
+		&i.Private,
+		&i.Fork,
+		&i.Archived,
+		&i.License,
+		&i.DefaultBranch,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PushedAt,
+		&i.Readme,
+		&i.StarredAt,
+	)
+	return i, err
+}
+
 const repoDocument = `-- name: RepoDocument :one
 SELECT full_name, description, language, topics, readme
 FROM repos

@@ -118,3 +118,18 @@ JOIN repos r ON r.id = l.repo_id
 WHERE l.viewer = ? AND l.relation = ?
 ORDER BY r.full_name
 LIMIT ? OFFSET ?;
+
+-- name: RepoDetail :one
+-- Everything the detail page shows for one stored repo, including the README.
+-- The starred_at subquery keeps the row single even when viewer both owns and
+-- starred the repo (two repo_links rows).
+SELECT
+	r.id, r.full_name, r.description, r.html_url, r.homepage, r.language,
+	r.topics, r.stars, r.forks, r.private, r.fork, r.archived,
+	r.license, r.default_branch, r.created_at, r.updated_at, r.pushed_at,
+	r.readme,
+	(SELECT l.starred_at FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star') AS starred_at
+FROM repos r
+WHERE r.full_name = sqlc.arg(full_name)
+	AND EXISTS (SELECT 1 FROM repo_links l WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer));

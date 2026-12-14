@@ -203,3 +203,80 @@ func truthy(v any) bool {
 		return false
 	}
 }
+
+// RepoDetail is one stored repo with everything its detail page shows.
+type RepoDetail struct {
+	ID            int64    `json:"id"`
+	FullName      string   `json:"fullName"`
+	Description   *string  `json:"description"`
+	HTMLURL       string   `json:"htmlUrl"`
+	Homepage      *string  `json:"homepage"`
+	Language      *string  `json:"language"`
+	Topics        []string `json:"topics"`
+	Stars         int      `json:"stars"`
+	Forks         int      `json:"forks"`
+	Private       bool     `json:"private"`
+	Fork          bool     `json:"fork"`
+	Archived      bool     `json:"archived"`
+	License       *string  `json:"license"`
+	DefaultBranch string   `json:"defaultBranch"`
+	CreatedAt     string   `json:"createdAt"`
+	UpdatedAt     string   `json:"updatedAt"`
+	PushedAt      *string  `json:"pushedAt"`
+	StarredAt     *string  `json:"starredAt"`
+	HasReadme     bool     `json:"hasReadme"`
+	// Readme is the full markdown text, nil when GitHub had none.
+	Readme *string `json:"readme"`
+}
+
+// RepoDetail returns one repo linked to viewer, README included. ErrNoRepo
+// when fullName is not in viewer's library (pruned since, or another viewer's).
+func (s *Store) RepoDetail(ctx context.Context, viewer string, fullName string) (RepoDetail, error) {
+	row, err := s.q.RepoDetail(ctx, storegen.RepoDetailParams{Viewer: viewer, FullName: fullName})
+	if errors.Is(err, sql.ErrNoRows) {
+		return RepoDetail{}, ErrNoRepo
+	}
+	if err != nil {
+		return RepoDetail{}, err
+	}
+	detail := RepoDetail{
+		ID:            row.ID,
+		FullName:      row.FullName,
+		HTMLURL:       row.HtmlUrl,
+		Stars:         int(row.Stars),
+		Forks:         int(row.Forks),
+		Private:       row.Private != 0,
+		Fork:          row.Fork != 0,
+		Archived:      row.Archived != 0,
+		DefaultBranch: row.DefaultBranch,
+		CreatedAt:     row.CreatedAt,
+		UpdatedAt:     row.UpdatedAt,
+	}
+	_ = json.Unmarshal([]byte(row.Topics), &detail.Topics)
+	if detail.Topics == nil {
+		detail.Topics = []string{}
+	}
+	if row.Description.Valid {
+		detail.Description = &row.Description.String
+	}
+	if row.Homepage.Valid {
+		detail.Homepage = &row.Homepage.String
+	}
+	if row.Language.Valid {
+		detail.Language = &row.Language.String
+	}
+	if row.License.Valid {
+		detail.License = &row.License.String
+	}
+	if row.PushedAt.Valid {
+		detail.PushedAt = &row.PushedAt.String
+	}
+	if row.StarredAt.Valid {
+		detail.StarredAt = &row.StarredAt.String
+	}
+	if row.Readme.Valid && row.Readme.String != "" {
+		detail.HasReadme = true
+		detail.Readme = &row.Readme.String
+	}
+	return detail, nil
+}
