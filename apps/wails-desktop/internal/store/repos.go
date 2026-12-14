@@ -308,16 +308,16 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 	var b strings.Builder
 	b.WriteString(row.FullName)
 	if row.Description.String != "" {
-		b.WriteString("\n" + row.Description.String)
+		b.WriteString("\n");b.WriteString(row.Description.String)
 	}
 	if row.Language.String != "" {
-		b.WriteString("\nLanguage: " + row.Language.String)
+		b.WriteString("\nLanguage: ");b.WriteString(row.Language.String)
 	}
 	if len(topics) > 0 {
-		b.WriteString("\nTopics: " + strings.Join(topics, ", "))
+		b.WriteString("\nTopics: ");b.WriteString(strings.Join(topics, ", "))
 	}
 	if row.Readme.String != "" {
-		b.WriteString("\n\n" + row.Readme.String)
+		b.WriteString("\n\n");b.WriteString(row.Readme.String)
 	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return Document{RepoID: id, Text: b.String(), Hash: hex.EncodeToString(sum[:])}, nil
