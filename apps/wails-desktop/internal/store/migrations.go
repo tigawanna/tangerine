@@ -25,8 +25,8 @@ var migrationsFS embed.FS
 // files, and runs each migration in a transaction.
 //
 // It runs before the store is wrapped for queries, on the plain *sql.DB: the
-// driver (Turso here, liustack/sqlite in the worker) is any database/sql
-// driver, and goose does not need to know which one beyond the SQL dialect.
+// driver is any database/sql driver, and goose does not need to know which one
+// beyond the SQL dialect.
 func migrate(ctx context.Context, db *sql.DB) error {
 	// The embedded files live under migrations/; fs.Sub re-roots the FS so
 	// goose sees 0001_init.sql at the top level instead of migrations/0001...
@@ -34,9 +34,9 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("store: migrations: %w", err)
 	}
-	// DialectTurso is goose's SQLite dialect with Turso's quirks. The worker's
-	// liustack driver would use DialectSQLite3: both speak SQLite.
-	provider, err := goose.NewProvider(goose.DialectTurso, db, migrations)
+	// liustack/sqlite is a plain SQLite, so goose's SQLite dialect applies to
+	// the store and the worker's queue database alike.
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
 	if err != nil {
 		return fmt.Errorf("store: goose: %w", err)
 	}

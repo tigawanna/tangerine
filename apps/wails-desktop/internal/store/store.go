@@ -1,6 +1,6 @@
-// Package store is Tangerine's main database: a local Turso file
-// (turso.tech/database/tursogo, pure Go, vectors built in) holding the
-// viewer's repositories and their embeddings.
+// Package store is Tangerine's main database: a local SQLite file
+// (github.com/liustack/sqlite, pure Go, vectors via its ext/vec extension)
+// holding the viewer's repositories and their embeddings.
 //
 // Schema (see migrations/), sized for ~10k repos per viewer:
 //
@@ -26,8 +26,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/liustack/sqlite"
+	"github.com/liustack/sqlite/ext/vec"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store/storegen"
-	_ "turso.tech/database/tursogo" // registers the "turso" driver
 )
 
 // EmbeddingDims is the width of repo_embeddings.embedding: EmbeddingGemma's
@@ -45,7 +46,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
-	sqlDB, err := sql.Open("turso", path)
+	sqlDB, err := sqlite.Open(path, vec.Option())
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
@@ -53,7 +54,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// other's transactions. Reads are fast enough at this size.
 	sqlDB.SetMaxOpenConns(1)
 	// Migrate on the raw pool: goose only needs database/sql, so the same
-	// runner works for Turso here and liustack/sqlite in the worker.
+	// runner works for the store and the worker's queue database.
 	if err := migrate(ctx, sqlDB); err != nil {
 		_ = sqlDB.Close()
 		return nil, err

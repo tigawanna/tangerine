@@ -338,14 +338,14 @@ func (s *Store) SaveEmbedding(ctx context.Context, id int64, model string, chunk
 	if len(vector) != EmbeddingDims {
 		return fmt.Errorf("store: embedding has %d dims, want %d", len(vector), EmbeddingDims)
 	}
-	// vector32() is a Turso function: sqlc types its argument as interface{},
-	// so the vector goes in as the JSON array string Turso parses.
+	// vec_f32() comes from liustack's ext/vec: sqlc types its argument as
+	// interface{}, so the vector goes in as the JSON array string it parses.
 	return s.q.SaveEmbedding(ctx, storegen.SaveEmbeddingParams{
 		RepoID:      id,
 		Model:       model,
 		Chunk:       int64(chunk),
 		ContentHash: hash,
-		Vector32:    vectorJSON(vector),
+		VecF32:      vectorJSON(vector),
 		EmbeddedAt:  now(),
 	})
 }

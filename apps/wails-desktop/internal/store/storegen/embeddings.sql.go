@@ -21,9 +21,10 @@ type EmbeddingHashParams struct {
 	Model  string
 }
 
-// Queries for repo embeddings. The embedding column is a Turso F32_BLOB;
-// sqlc types the vector32(?) argument as interface{} because it cannot know
-// the function's signature, so the store passes the JSON array string.
+// Queries for repo embeddings. The embedding column is a float32 BLOB; the
+// ext/vec extension's vec_f32(?) accepts a JSON array string and returns the
+// little-endian float32 bytes. sqlc types the argument as interface{} because
+// it cannot know the function's signature, so the store passes the JSON array.
 func (q *Queries) EmbeddingHash(ctx context.Context, arg EmbeddingHashParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, embeddingHash, arg.RepoID, arg.Model)
 	var content_hash string
@@ -33,7 +34,7 @@ func (q *Queries) EmbeddingHash(ctx context.Context, arg EmbeddingHashParams) (s
 
 const saveEmbedding = `-- name: SaveEmbedding :exec
 INSERT INTO repo_embeddings (repo_id, model, chunk, content_hash, embedding, embedded_at)
-VALUES (?, ?, ?, ?, vector32(?), ?)
+VALUES (?, ?, ?, ?, vec_f32(?), ?)
 ON CONFLICT(repo_id, model, chunk) DO UPDATE SET
 	content_hash = excluded.content_hash,
 	embedding = excluded.embedding,
@@ -45,7 +46,7 @@ type SaveEmbeddingParams struct {
 	Model       string
 	Chunk       int64
 	ContentHash string
-	Vector32    interface{}
+	VecF32      interface{}
 	EmbeddedAt  string
 }
 
@@ -55,7 +56,7 @@ func (q *Queries) SaveEmbedding(ctx context.Context, arg SaveEmbeddingParams) er
 		arg.Model,
 		arg.Chunk,
 		arg.ContentHash,
-		arg.Vector32,
+		arg.VecF32,
 		arg.EmbeddedAt,
 	)
 	return err

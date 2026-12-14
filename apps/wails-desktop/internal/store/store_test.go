@@ -140,7 +140,7 @@ func TestListReposOrdersByRelation(t *testing.T) {
 }
 
 // RepoCounts uses repeated named parameters, which sqlc renders as ?1/?2.
-// This pins that the Turso driver understands numbered placeholders.
+// This pins that the SQLite driver understands numbered placeholders.
 func TestRepoCounts(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
@@ -169,8 +169,9 @@ func TestRepoCounts(t *testing.T) {
 	}
 }
 
-// SaveEmbedding goes through Turso's vector32(); make sure a vector survives
-// the round trip and that a repo without one is reported as missing.
+// SaveEmbedding goes through ext/vec's vec_f32(); make sure a vector survives
+// the round trip, is comparable by cosine distance, and that a repo without
+// one is reported as missing.
 func TestSaveEmbedding(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
@@ -187,6 +188,16 @@ func TestSaveEmbedding(t *testing.T) {
 	hash, err := db.EmbeddingHash(ctx, 1, "model")
 	if err != nil || hash != "hash1" {
 		t.Fatalf("EmbeddingHash = %q, %v; want hash1", hash, err)
+	}
+	// The stored BLOB must be the float32 vector the distance functions read.
+	var distance float64
+	if err := db.DB().QueryRowContext(ctx,
+		`SELECT vec_distance_cosine(embedding, vec_f32(?)) FROM repo_embeddings WHERE repo_id = 1`,
+		vectorJSON(vector)).Scan(&distance); err != nil {
+		t.Fatal(err)
+	}
+	if distance != 0 {
+		t.Fatalf("cosine distance to itself = %v, want 0", distance)
 	}
 	missing, err := db.ReposWithoutEmbedding(ctx, "model")
 	if err != nil {

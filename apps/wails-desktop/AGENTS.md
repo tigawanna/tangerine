@@ -11,7 +11,7 @@ Shared monorepo rules: root [`AGENTS.md`](../../AGENTS.md). Auth flows: [`docs/a
 | `main.go`, `devenv.go`   | Thin entry: app, window, service wiring, single instance, dev env                     |
 | `internal/auth/`         | Better Auth desktop sign-in (Go port of `apps/deno-desktop/deno/auth`)                |
 | `internal/worker/`       | Background job queue on [liustack/sqlite](https://github.com/liustack/sqlite) `queue` |
-| `internal/store/`        | Main database: local Turso file (`turso.tech/database/tursogo`), repos + embeddings   |
+| `internal/store/`        | Main database: local SQLite file (`liustack/sqlite` + `ext/vec`), repos + embeddings  |
 | `internal/github/`       | GitHub REST client: owned/starred lists, READMEs, rate-limit waits                    |
 | `internal/repoingest/`   | Repo ingest jobs (crawl → README → embed) and its WebView service                     |
 | `frontend/`              | `@repo/wails-desktop`: Vite+ / React 19 / TanStack Router + Query / shadcn + DaisyUI  |
@@ -72,7 +72,7 @@ One-way import of GitHub repos into the local store: crawl → README → embed.
 
 **Rate limits** ([`internal/github/client.go`](internal/github/client.go)): requests run one at a time. On a 429 (or a 403 that says rate limit) it waits for `retry-after`, else until `x-ratelimit-reset` when the hourly budget is spent, else backs off 1, 2, 4… minutes (max 15); success resets it. It also stops before a request once `x-ratelimit-remaining` hits 0. Waits ≤ 2 min sleep in the job; longer ones return `*RateLimitError` → `worker.RetryIn`. 5,000 requests/hour means a first ingest of 10k repos takes ~2 hours (one README each); later runs re-fetch only list pages plus READMEs of pushed repos.
 
-**Store** ([`internal/store/`](internal/store/)): `$XDG_DATA_HOME/Tangerine/tangerine.db`, migrations via goose (embedded `-- +goose Up` SQL, `goose_db_version`), queries via sqlc (`queries/*.sql` → `storegen/`). One `repos` row per GitHub repo, `repo_links (viewer, repo, 'owner'|'star')` for who has it, `repo_embeddings (repo, model, chunk)` with `F32_BLOB(768)` vectors kept apart from the rows, `ingest_progress` per viewer + relation. Turso has `vector32()` / `vector_distance_cos()` built in; at ~10k vectors a full scan for search is milliseconds. Turso rejects `WITHOUT ROWID` (experimental). The driver embeds a ~20 MB native library per platform (pure Go, no cgo). Regenerate the query code with `sqlc generate` from `apps/wails-desktop`; add a migration with `goose -dir internal/store/migrations create <name> sql`.
+**Store** ([`internal/store/`](internal/store/)): `$XDG_DATA_HOME/Tangerine/tangerine.db`, migrations via goose (embedded `-- +goose Up` SQL, `goose_db_version`), queries via sqlc (`queries/*.sql` → `storegen/`). One `repos` row per GitHub repo, `repo_links (viewer, repo, 'owner'|'star')` for who has it, `repo_embeddings (repo, model, chunk)` with float32 vectors kept apart from the rows, `ingest_progress` per viewer + relation. The same liustack/sqlite engine backs the worker queue; its `ext/vec` extension (enabled with `vec.Option()` in `store.Open`) provides `vec_f32()` / `vec_distance_cosine()`, so at ~10k vectors a full scan for search is milliseconds. Regenerate the query code with `sqlc generate` from `apps/wails-desktop`; add a migration with `goose -dir internal/store/migrations create <name> sql`.
 
 # Conventions
 
