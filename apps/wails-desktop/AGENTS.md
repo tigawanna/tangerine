@@ -66,7 +66,7 @@ One-way import of GitHub repos into the local store: crawl → README → embed.
 
 - `ingest.list` (one job per page of 100, each queues the next): upserts `repos` + `repo_links` in one transaction, queues `ingest.enrich` for repos that are new or were pushed to since their last README fetch. The last page prunes links the run didn't see (unstarred/deleted), then repos nobody links to.
 - `ingest.enrich`: README via conditional GET (`If-None-Match`; 304s are free), then `ingest.embed`.
-- `ingest.embed`: builds the repo document (name, description, language, topics, README), skips if its hash matches the stored embedding, else calls the `Embedder`. Today that is `StubEmbedder` (`ErrEmbedderNotReady` → skipped, not failed). Plug the real one into `repoingest.NewRepoIngestService` in `main.go`, then call `EmbedMissing()` once.
+- `ingest.embed`: builds the repo document (name, description, language, topics, README), skips if its hash matches the stored embedding, else calls the `Embedder`. Today that is `StubEmbedder`: a deterministic hash-derived unit vector, so the whole pipeline runs before the real model exists. Plug the real one into `repoingest.NewRepoIngestService` in `main.go`, then call `EmbedMissing()` once.
 
 **Offline fixtures:** `pnpm github:fixtures` captures all owned repos + 300 starred + one README per unique repo into `internal/github/testdata/capture/` (git-ignored; real, possibly private repo names). `internal/github/testserver` replays them with their `Link`/`ETag`/rate-limit headers and 304s: `testserver.New(t, dir)` in Go tests, `pnpm github:mock` for a standalone server at `:9080`. `TANGERINE_GITHUB_BASE_URL` points the app's client at the mock (sets `github.Options.BaseURL` in `main.go`).
 

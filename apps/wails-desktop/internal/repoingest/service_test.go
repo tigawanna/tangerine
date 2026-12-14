@@ -223,7 +223,7 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 	}
 }
 
-func TestStubEmbedderSkipsWithoutFailing(t *testing.T) {
+func TestStubEmbedderStoresFixedVector(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -238,10 +238,13 @@ func TestStubEmbedderSkipsWithoutFailing(t *testing.T) {
 	}
 	svc := NewRepoIngestService(RepoIngestDeps{Store: db, Viewer: func() string { return "u1" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err := svc.handleRepoEmbedding(ctx, worker.QueuedJob{Kind: KindEmbed, Payload: json.RawMessage(`{"repoId":1}`)}); err != nil {
-		t.Fatalf("stub embed should skip, got %v", err)
+		t.Fatalf("stub embed: %v", err)
 	}
-	if ids, _ := db.ReposWithoutEmbedding(ctx, "stub"); len(ids) != 1 {
-		t.Fatalf("want repo 1 still waiting for an embedding, got %v", ids)
+	if ids, err := db.ReposWithoutEmbedding(ctx, "stub"); err != nil || len(ids) != 0 {
+		t.Fatalf("stub should have embedded repo 1, still waiting: %v, %v", ids, err)
+	}
+	if hash, err := db.EmbeddingHash(ctx, 1, "stub"); err != nil || hash == "" {
+		t.Fatalf("stored embedding hash = %q, %v", hash, err)
 	}
 }
 

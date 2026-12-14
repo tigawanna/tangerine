@@ -31,10 +31,6 @@ import (
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store/storegen"
 )
 
-// EmbeddingDims is the width of repo_embeddings.embedding: EmbeddingGemma's
-// 768, as in apps/deno-desktop. Another width needs a migration.
-const EmbeddingDims = 768
-
 // Store wraps the database and its generated queries.
 type Store struct {
 	db *sql.DB

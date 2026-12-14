@@ -1,0 +1,107 @@
+package repoingest
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
+)
+
+// IngestStatus is the ingest's state for the UI.
+type IngestStatus struct {
+	SignedIn   bool                   `json:"signedIn"`
+	Running    bool                   `json:"running"`
+	Runs       []store.IngestRunState `json:"runs"`
+	RepoCounts store.RepoCounts       `json:"counts"`
+	Queue      worker.Stats           `json:"queue"`
+	// RateLimitedUntil is set while GitHub asked us to wait (RFC 3339).
+	RateLimitedUntil *string `json:"rateLimitedUntil"`
+	RateLimitReason  string  `json:"rateLimitReason"`
+	EmbeddingModel   string  `json:"embeddingModel"`
+}
+
+// Status reports crawl progress, stored counts and the job backlog.
+func (s *RepoIngestService) Status() (IngestStatus, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out := IngestStatus{EmbeddingModel: s.d.Embedder.Model()}
+	if until, reason := s.d.GitHub.BlockedUntil(); !until.IsZero() {
+		formatted := until.UTC().Format(time.RFC3339)
+		out.RateLimitedUntil, out.RateLimitReason = &formatted, reason
+	}
+	if s.d.Stats != nil {
+		if stats, err := s.d.Stats(ctx); err == nil {
+			out.Queue = stats
+		}
+	}
+	viewer := s.d.Viewer()
+	db := s.db.Load()
+	if viewer == "" || db == nil {
+		return out, nil
+	}
+	out.SignedIn = true
+	var err error
+	if out.Runs, err = db.IngestRuns(ctx, viewer); err != nil {
+		return out, err
+	}
+	if out.RepoCounts, err = db.RepoCounts(ctx, viewer, s.d.Embedder.Model()); err != nil {
+		return out, err
+	}
+	for _, run := range out.Runs {
+		if run.FinishedAt == nil {
+			out.Running = true
+		}
+	}
+	if out.Queue.Waiting+out.Queue.Delayed+out.Queue.Running > 0 {
+		out.Running = true
+	}
+	return out, nil
+}
+
+// List returns the signed-in viewer's stored repos for a relation ("owner" or
+// "star"). This is a local store read, not a GitHub call, so the WebView can
+// refresh it as often as it likes.
+func (s *RepoIngestService) List(relation string, limit int) ([]store.ListedRepo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return nil, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return nil, errNoStore
+	}
+	rel := store.Relation(relation)
+	if rel != store.Owner && rel != store.Star {
+		return nil, fmt.Errorf("repoingest: unknown relation %q", relation)
+	}
+	return db.ListRepos(ctx, viewer, rel, limit, 0)
+}
+
+// EmbedMissing queues an embed job for every stored repo without a vector
+// from the current model: run it once a real Embedder is in place.
+func (s *RepoIngestService) EmbedMissing() (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := s.db.Load()
+	if db == nil {
+		return 0, errNoStore
+	}
+	ids, err := db.ReposWithoutEmbedding(ctx, s.d.Embedder.Model())
+	if err != nil {
+		return 0, err
+	}
+	batch := strconv.FormatInt(time.Now().UnixMilli(), 36)
+	for _, id := range ids {
+		key := fmt.Sprintf("%s:missing-%s:%d", KindEmbed, batch, id)
+		if err := s.d.Enqueue(ctx, KindEmbed, SingleRepoJob{RepoID: id}, worker.Dedup(key)); err != nil {
+			return 0, err
+		}
+	}
+	s.emitProgress("embed-missing", true)
+	return len(ids), nil
+}
