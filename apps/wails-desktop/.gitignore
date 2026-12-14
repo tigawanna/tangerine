@@ -13,4 +13,4 @@ build/android/gen/# Dev-only overrides read by `wails3 dev` (devenv.go)
 
 # Captured GitHub fixtures: real (possibly private) repo data, regenerate with
 # `pnpm github:fixtures`. The testdata/README.md is tracked; JSON is not.
-github/testdata/capture/
+internal/github/testdata/capture/

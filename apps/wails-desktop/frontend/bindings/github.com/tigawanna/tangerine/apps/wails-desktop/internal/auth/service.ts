@@ -18,7 +18,7 @@ import * as $models from "./models.js";
  * CancelSignIn abandons in-flight browser sign-ins.
  */
 export function CancelSignIn(): $CancellablePromise<void> {
-    return $Call.ByID(3861486961);
+    return $Call.ByID(3267411463);
 }
 
 /**
@@ -26,21 +26,21 @@ export function CancelSignIn(): $CancellablePromise<void> {
  * GitHub API calls from the WebView (same contract as the Deno binding).
  */
 export function GithubAccessToken(): $CancellablePromise<string> {
-    return $Call.ByID(2754038265);
+    return $Call.ByID(449971027);
 }
 
 /**
  * Refresh re-validates the stored session against apps/api.
  */
 export function Refresh(): $CancellablePromise<$models.SessionInfo> {
-    return $Call.ByID(197156188);
+    return $Call.ByID(1299872898);
 }
 
 /**
  * Session returns the current state without network calls.
  */
 export function Session(): $CancellablePromise<$models.SessionInfo> {
-    return $Call.ByID(3862127039);
+    return $Call.ByID(2330723305);
 }
 
 /**
@@ -48,14 +48,14 @@ export function Session(): $CancellablePromise<$models.SessionInfo> {
  * the loopback could not be reached.
  */
 export function SignInWithToken(token: string): $CancellablePromise<void> {
-    return $Call.ByID(520101736, token);
+    return $Call.ByID(878177790, token);
 }
 
 /**
  * SignOut revokes the session on apps/api and forgets it locally.
  */
 export function SignOut(): $CancellablePromise<void> {
-    return $Call.ByID(3748397008);
+    return $Call.ByID(2196185838);
 }
 
 /**
@@ -63,5 +63,5 @@ export function SignOut(): $CancellablePromise<void> {
  * the loopback URL, like requestAuth() in the Deno preload.
  */
 export function StartSignIn(): $CancellablePromise<void> {
-    return $Call.ByID(2750758621);
+    return $Call.ByID(3025147371);
 }

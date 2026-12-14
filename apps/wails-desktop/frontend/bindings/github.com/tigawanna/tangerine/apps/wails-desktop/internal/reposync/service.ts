@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -19,7 +23,16 @@ import * as $models from "./models.js";
  * from the current model: run it once a real Embedder is in place.
  */
 export function EmbedMissing(): $CancellablePromise<number> {
-    return $Call.ByID(2072443197);
+    return $Call.ByID(1805149071);
+}
+
+/**
+ * List returns the signed-in viewer's stored repos for a relation ("owner" or
+ * "star"). This is a local store read, not a GitHub call, so the WebView can
+ * refresh it as often as it likes.
+ */
+export function List(relation: string, limit: number): $CancellablePromise<store$0.ListedRepo[] | null> {
+    return $Call.ByID(2778997304, relation, limit);
 }
 
 /**
@@ -29,12 +42,12 @@ export function EmbedMissing(): $CancellablePromise<number> {
  * is harmless: page jobs are deduplicated.
  */
 export function Start(): $CancellablePromise<void> {
-    return $Call.ByID(2754480154);
+    return $Call.ByID(4134249164);
 }
 
 /**
  * Status reports crawl progress, stored counts and the job backlog.
  */
 export function Status(): $CancellablePromise<$models.Status> {
-    return $Call.ByID(1203857964);
+    return $Call.ByID(673930546);
 }

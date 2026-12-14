@@ -1,7 +1,7 @@
 # GitHub capture fixtures
 
 Offline samples of real GitHub API responses, captured with
-[`capture-github-fixtures.mts`](../../scripts/capture-github-fixtures.mts):
+[`capture-github-fixtures.mts`](../../../scripts/capture-github-fixtures.mts):
 
 ```sh
 pnpm github:fixtures
@@ -33,7 +33,7 @@ Regenerate it whenever you want a fresh sample.
 
 ## Replaying
 
-`github/testserver` already does the serving. Pages are matched on
+`internal/github/testserver` already does the serving. Pages are matched on
 `r.URL.Path` + `r.URL.Query().Get("page")`; READMEs on
 `/repos/{owner}/{repo}/readme`. It replays each response's `Link`, `ETag` and
 `X-RateLimit-*` headers from the manifest, so pagination, conditional GETs,
@@ -41,7 +41,7 @@ Regenerate it whenever you want a fresh sample.
 matching `If-None-Match` returns a free 304 even though only the original 200
 was captured.
 
-**In a Go test** (from `apps/wails-desktop/github` or `reposync`):
+**In a Go test** (from `apps/wails-desktop/internal/github` or `reposync`):
 
 ```go
 srv := testserver.New(t, "testdata/capture") // httptest server, auto-closed

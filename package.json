@@ -11,7 +11,7 @@
     "wails:build": "turbo run build --filter=wails-desktop",
     "wails:test": "turbo run test --filter=wails-desktop",
     "github:fixtures": "node apps/wails-desktop/scripts/capture-github-fixtures.mts",
-    "github:mock": "go run ./apps/wails-desktop/github/testserver/cmd",
+    "github:mock": "go run ./apps/wails-desktop/internal/github/testserver/cmd",
     "wails:release": "bash apps/wails-desktop/scripts/release.sh",
     "lint": "vp lint .",
     "lint:fix": "vp lint --fix .",

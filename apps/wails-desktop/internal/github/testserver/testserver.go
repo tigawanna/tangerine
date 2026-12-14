@@ -1,7 +1,7 @@
 // Package testserver replays captured GitHub responses over HTTP so the
 // github client and reposync can be tested without touching the network.
 //
-// The capture in github/testdata/capture is produced by
+// The capture in internal/github/testdata/capture is produced by
 // apps/wails-desktop/scripts/capture-github-fixtures.mts. Point the client at
 // the replay with github.Options{BaseURL: srv.URL}; that is the only change
 // needed — every request path is identical to the real GitHub REST calls.

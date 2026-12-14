@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tigawanna/tangerine/apps/wails-desktop/github"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
 )
 
 // Relation is how a viewer is linked to a repo.
@@ -381,6 +381,85 @@ func (s *Store) Counts(ctx context.Context, viewer, model string) (Counts, error
 				AND repo_id IN (SELECT repo_id FROM repo_links WHERE viewer = ?1))`,
 		viewer, model).Scan(&c.Owned, &c.Starred, &c.Repos, &c.Enriched, &c.Embedded)
 	return c, err
+}
+
+// ListedRepo is one stored repo for the WebView's owned/starred lists.
+type ListedRepo struct {
+	ID          int64    `json:"id"`
+	FullName    string   `json:"fullName"`
+	Description *string  `json:"description"`
+	HTMLURL     string   `json:"htmlUrl"`
+	Language    *string  `json:"language"`
+	Topics      []string `json:"topics"`
+	Stars       int      `json:"stars"`
+	Forks       int      `json:"forks"`
+	Private     bool     `json:"private"`
+	Fork        bool     `json:"fork"`
+	Archived    bool     `json:"archived"`
+	PushedAt    *string  `json:"pushedAt"`
+	StarredAt   *string  `json:"starredAt"`
+	HasReadme   bool     `json:"hasReadme"`
+}
+
+// ListRepos returns viewer's repos linked by rel, newest first. It reads only
+// the local store: no GitHub request, so the WebView can page through the
+// library freely. limit is capped at 500.
+func (s *Store) ListRepos(ctx context.Context, viewer string, rel Relation, limit, offset int) ([]ListedRepo, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	order := `r.full_name`
+	switch rel {
+	case Owner:
+		order = `coalesce(r.pushed_at, r.updated_at, r.created_at) DESC, r.full_name`
+	case Star:
+		order = `coalesce(l.starred_at, r.pushed_at, r.created_at) DESC, r.full_name`
+	}
+
+	q := `
+		SELECT r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
+			r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
+			l.starred_at, (r.readme IS NOT NULL AND r.readme <> '')
+		FROM repo_links l JOIN repos r ON r.id = l.repo_id
+		WHERE l.viewer = ? AND l.relation = ?
+		ORDER BY ` + order + ` LIMIT ? OFFSET ?`
+	rows, err := s.db.QueryContext(ctx, q, viewer, string(rel), limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ListedRepo
+	for rows.Next() {
+		var item ListedRepo
+		var description, language, pushedAt, starredAt sql.NullString
+		var topicsJSON string
+		var private, fork, archived, hasReadme int
+		if err := rows.Scan(&item.ID, &item.FullName, &description, &item.HTMLURL, &language,
+			&topicsJSON, &item.Stars, &item.Forks, &private, &fork, &archived,
+			&pushedAt, &starredAt, &hasReadme); err != nil {
+			return nil, err
+		}
+		if description.Valid {
+			item.Description = &description.String
+		}
+		if language.Valid {
+			item.Language = &language.String
+		}
+		if pushedAt.Valid {
+			item.PushedAt = &pushedAt.String
+		}
+		if starredAt.Valid {
+			item.StarredAt = &starredAt.String
+		}
+		_ = json.Unmarshal([]byte(topicsJSON), &item.Topics)
+		item.Private, item.Fork, item.Archived, item.HasReadme = private != 0, fork != 0, archived != 0, hasReadme != 0
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 
 func vectorJSON(v []float32) string {

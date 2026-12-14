@@ -13,6 +13,26 @@ export interface Counts {
 }
 
 /**
+ * ListedRepo is one stored repo for the WebView's owned/starred lists.
+ */
+export interface ListedRepo {
+    "id": number;
+    "fullName": string;
+    "description": string | null;
+    "htmlUrl": string;
+    "language": string | null;
+    "topics": string[] | null;
+    "stars": number;
+    "forks": number;
+    "private": boolean;
+    "fork": boolean;
+    "archived": boolean;
+    "pushedAt": string | null;
+    "starredAt": string | null;
+    "hasReadme": boolean;
+}
+
+/**
  * Relation is how a viewer is linked to a repo.
  */
 export enum Relation {

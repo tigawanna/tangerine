@@ -7,10 +7,10 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as auth$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/auth/models.js";
+import type * as auth$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/auth/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as reposync$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/reposync/models.js";
+import type * as reposync$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/reposync/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {

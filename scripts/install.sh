@@ -83,7 +83,7 @@ if [ "$os" = linux ]; then
     echo "Could not fetch the app icon; using a generic one."
   fi
 
-  # Sign-in returns through a 127.0.0.1 loopback (apps/wails-desktop/auth), so no
+  # Sign-in returns through a 127.0.0.1 loopback (apps/wails-desktop/internal/auth), so no
   # URL scheme handler is registered here.
   if mkdir -p "$applications" 2>/dev/null; then
     cat > "$applications/$app_id.desktop" <<DESKTOP

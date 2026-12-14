@@ -1,4 +1,4 @@
-import { Service as AuthService } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/auth";
+import { Service as AuthService } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth";
 import { queryOptions } from "@tanstack/react-query";
 
 /** The fields of GitHub's `GET /user` the profile page shows. */
@@ -39,5 +39,8 @@ export const githubProfileQueryOptions = queryOptions({
     }
     return (await res.json()) as GithubProfile;
   },
-  staleTime: 5 * 60 * 1000,
+  // The QueryClient is in memory, so a fresh app launch always refetches once.
+  // Within a session, keep the profile (and its token exchange) for 30 minutes.
+  staleTime: 30 * 60 * 1000,
+  gcTime: 60 * 60 * 1000,
 });

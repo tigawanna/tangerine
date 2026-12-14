@@ -9,7 +9,7 @@
 # branches, and manual runs from any other branch, stop at the first job.
 #
 # Repository variables (Settings → Secrets and variables → Actions → Variables),
-# public values baked into the binary (apps/wails-desktop/auth/config.go):
+# public values baked into the binary (apps/wails-desktop/internal/auth/config.go):
 #   DESKTOP_API_URL      apps/api origin the app signs in against, e.g. https://api.example.com
 #   DESKTOP_SIGN_IN_URL  apps/web sign-in page, e.g. https://example.com/auth
 name: Desktop release
@@ -63,7 +63,7 @@ jobs:
           fi
 
       # Release builds talk to production; dev builds default to localhost
-      # (apps/wails-desktop/auth/config.go).
+      # (apps/wails-desktop/internal/auth/config.go).
       - name: Resolve build settings
         id: config
         env:
@@ -74,7 +74,7 @@ jobs:
             echo "::error::Set the DESKTOP_API_URL and DESKTOP_SIGN_IN_URL repository variables."
             exit 1
           fi
-          pkg=github.com/tigawanna/tangerine/apps/wails-desktop/auth
+          pkg=github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth
           echo "ldflags=-X $pkg.apiBaseURL=$API_URL -X $pkg.signInURL=$SIGN_IN_URL" >> "$GITHUB_OUTPUT"
 
   quality:

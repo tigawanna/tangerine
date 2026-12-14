@@ -16,7 +16,7 @@ import (
 
 // Build-time defaults (local dev ports from docs/auth.md). Override per build:
 //
-//	-ldflags "-X github.com/tigawanna/tangerine/apps/wails-desktop/auth.apiBaseURL=https://..."
+//	-ldflags "-X github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth.apiBaseURL=https://..."
 var (
 	apiBaseURL   = "http://localhost:5000"
 	signInURL    = "http://localhost:3064/auth"

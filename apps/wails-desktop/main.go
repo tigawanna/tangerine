@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"github.com/adrg/xdg"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/auth"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/github"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/reposync"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/worker"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/reposync"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -46,7 +46,7 @@ func main() {
 	// Repo sync: crawls owned + starred repos into the Turso store
 	// (tangerine.db), fetches READMEs, embeds (stub embedder for now).
 	// Set TANGERINE_GITHUB_BASE_URL to replay captured responses from the
-	// github/testserver mock instead of hitting GitHub.
+	// internal/github/testserver mock instead of hitting GitHub.
 	ghOpts := github.Options{Log: logger}
 	if baseURL := os.Getenv("TANGERINE_GITHUB_BASE_URL"); baseURL != "" {
 		ghOpts.BaseURL = baseURL

@@ -7,5 +7,6 @@ export {
 
 export type {
     Counts,
+    ListedRepo,
     RunState
 } from "./models.js";

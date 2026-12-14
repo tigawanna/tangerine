@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tigawanna/tangerine/apps/wails-desktop/github/testserver"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github/testserver"
 )
 
 // capturedServer skips when the local capture is absent (it is git-ignored;

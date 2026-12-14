@@ -235,7 +235,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main(): Promise<void> {
 	const { value: token, source } = resolveToken();
-	const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../github/testdata/capture");
+	const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../internal/github/testdata/capture");
 	await mkdir(outDir, { recursive: true });
 
 	// Written after every phase (and every 25 READMEs) so a rate limit partway

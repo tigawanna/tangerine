@@ -24,9 +24,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tigawanna/tangerine/apps/wails-desktop/github"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/store"
-	"github.com/tigawanna/tangerine/apps/wails-desktop/worker"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -224,6 +224,27 @@ func (s *Service) Status() (Status, error) {
 		out.Running = true
 	}
 	return out, nil
+}
+
+// List returns the signed-in viewer's stored repos for a relation ("owner" or
+// "star"). This is a local store read, not a GitHub call, so the WebView can
+// refresh it as often as it likes.
+func (s *Service) List(relation string, limit int) ([]store.ListedRepo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return nil, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return nil, errNoStore
+	}
+	rel := store.Relation(relation)
+	if rel != store.Owner && rel != store.Star {
+		return nil, fmt.Errorf("reposync: unknown relation %q", relation)
+	}
+	return db.ListRepos(ctx, viewer, rel, limit, 0)
 }
 
 // EmbedMissing queues an embed job for every stored repo without a vector

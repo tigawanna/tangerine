@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ComingSoon } from "../-components/ComingSoon";
+import { RepoList } from "../-components/RepoList";
 
 export const Route = createFileRoute("/_app/stars/")({
-  component: () => <ComingSoon title="Starred" />,
+  component: () => <RepoList relation="star" title="Starred" />,
 });

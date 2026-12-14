@@ -1,6 +1,6 @@
 // Command github-mock serves captured GitHub responses on a local port.
 //
-//	go run ./apps/wails-desktop/github/testserver/cmd
+//	go run ./apps/wails-desktop/internal/github/testserver/cmd
 //
 // Then point the desktop client (or any github.New call) at the printed URL:
 //
@@ -14,11 +14,11 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/tigawanna/tangerine/apps/wails-desktop/github/testserver"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github/testserver"
 )
 
 func main() {
-	dir := flag.String("dir", filepath.Join("apps", "wails-desktop", "github", "testdata", "capture"), "capture directory")
+	dir := flag.String("dir", filepath.Join("apps", "wails-desktop", "internal", "github", "testdata", "capture"), "capture directory")
 	addr := flag.String("addr", "127.0.0.1:9080", "listen address")
 	flag.Parse()
 

@@ -3,12 +3,12 @@ import {
   Service as AuthService,
   type SessionInfo,
   Status,
-} from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/auth";
+} from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth";
 import { type QueryClient, queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
 
 export { Status, type SessionInfo };
-export type { User as SessionUser } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/auth";
+export type { User as SessionUser } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth";
 
 /**
  * Desktop session, owned by the Go auth service (keychain + apps/api).
