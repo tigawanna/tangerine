@@ -2,7 +2,7 @@
 
 Native desktop shell on [Wails v3](https://v3.wails.io/). Go owns auth, background jobs and (later) data; the React WebView is UI only. Successor to the Deno app in [`apps/deno-desktop`](../deno-desktop/AGENTS.md), which stays as the reference.
 
-Shared monorepo rules: root [`AGENTS.md`](../../AGENTS.md). Auth flows: [`docs/auth.md`](../../docs/auth.md).
+Shared monorepo rules: root [`AGENTS.md`](../../AGENTS.md). Auth flows: [`docs/auth.md`](../../docs/auth.md). SQLite engine choice, goose migrations and sqlc codegen: [`docs/sqlite-consolidation.md`](../../docs/sqlite-consolidation.md).
 
 ## Layout
 

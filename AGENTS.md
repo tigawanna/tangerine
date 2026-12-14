@@ -10,7 +10,7 @@ pnpm + Turbo monorepo. **Stack- and app-specific rules live in nested `AGENTS.md
 - `apps/electron` — Electron + electron-vite shell (Better Auth Electron → `apps/api`). See [`apps/electron/AGENTS.md`](apps/electron/AGENTS.md).
 - `apps/api` — Hono API + Turso + Better Auth. See [`apps/api/AGENTS.md`](apps/api/AGENTS.md).
 
-Shared libraries live in `packages/*`. Auth is [`packages/auth`](packages/auth/AGENTS.md) (GitHub-only Better Auth pieces; apps own wiring). Auth flows: [`docs/auth.md`](docs/auth.md). Vercel / Turso / `/api` proxy: [`docs/vercel-deploy.md`](docs/vercel-deploy.md).
+Shared libraries live in `packages/*`. Auth is [`packages/auth`](packages/auth/AGENTS.md) (GitHub-only Better Auth pieces; apps own wiring). Auth flows: [`docs/auth.md`](docs/auth.md). Vercel / Turso / `/api` proxy: [`docs/vercel-deploy.md`](docs/vercel-deploy.md). SQLite engine consolidation, goose and sqlc for Go apps: [`docs/sqlite-consolidation.md`](docs/sqlite-consolidation.md).
 
 Add a new app under `apps/<name>/` with its own `AGENTS.md` when the stack or product conventions differ (e.g. Next.js, Expo, Deno).
 
