@@ -208,3 +208,68 @@ func TestSaveEmbedding(t *testing.T) {
 		t.Fatalf("ReposWithoutEmbedding = %v, want none", missing)
 	}
 }
+
+func TestEmbeddingRowsAndPurge(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	if _, err := db.SaveIngestPage(ctx, viewer, Owner, "r1", 1, []Listed{
+		{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	vector := make([]float32, EmbeddingDims)
+	for i := range vector {
+		vector[i] = float32(i) / float32(EmbeddingDims)
+	}
+	if err := db.SaveEmbedding(ctx, 1, "embeddinggemma-2", 0, "hash-a", vector); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveEmbedding(ctx, 1, "other-model", 0, "hash-b", vector); err != nil {
+		t.Fatal(err)
+	}
+
+	summaries, err := db.EmbeddingModelSummaries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summaries) != 2 || summaries[0].Model != "embeddinggemma-2" || summaries[0].Rows != 1 {
+		t.Fatalf("summaries = %+v", summaries)
+	}
+
+	all, err := db.EmbeddingRows(ctx, "", false, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Total != 2 || len(all.Rows) != 2 || all.Rows[0].Dimensions != EmbeddingDims {
+		t.Fatalf("all = %+v", all)
+	}
+	if all.Rows[0].Vector != nil {
+		t.Fatal("vectors should be omitted unless asked for")
+	}
+
+	one, err := db.EmbeddingRows(ctx, "embeddinggemma-2", true, 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Total != 1 || len(one.Rows) != 1 || one.Rows[0].RepoFullName != "o/a" {
+		t.Fatalf("one = %+v", one)
+	}
+	if len(one.Rows[0].Vector) != EmbeddingDims || one.Rows[0].Vector[1] != vector[1] {
+		t.Fatalf("vector did not round-trip: %d dims", len(one.Rows[0].Vector))
+	}
+
+	deleted, err := db.DeleteEmbeddingModel(ctx, "embeddinggemma-2")
+	if err != nil || deleted != 1 {
+		t.Fatalf("deleted = %d, %v; want 1", deleted, err)
+	}
+	remaining, err := db.EmbeddingRows(ctx, "", false, 50, 0)
+	if err != nil || remaining.Total != 1 {
+		t.Fatalf("remaining = %+v, %v", remaining, err)
+	}
+}

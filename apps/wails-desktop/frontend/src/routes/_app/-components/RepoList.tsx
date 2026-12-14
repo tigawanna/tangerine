@@ -2,10 +2,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DataPager } from "@/components/data-pager";
 import {
   type ListedRepo,
   type RepoRelation,
   type IngestStatus,
+  RepoPageSize,
   useRepoList,
   useStartIngest,
   useRefreshLatest,
@@ -13,12 +15,25 @@ import {
 } from "@/data-access-layer/github/repos";
 import { Browser } from "@wailsio/runtime";
 import { GitFork, RefreshCw, Star } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 /** Shared UI for /repos (owned) and /stars (starred). */
 export function RepoList({ relation, title }: { relation: RepoRelation; title: string }) {
-  const repos = useRepoList(relation);
+  const [page, setPage] = useState(0);
+  const repos = useRepoList(relation, page * RepoPageSize);
   const status = useIngestStatus();
+  const total = status.data
+    ? relation === "owner"
+      ? status.data.counts.owned
+      : status.data.counts.starred
+    : 0;
+
+  // A prune or a purge can shrink the list under the current page.
+  useEffect(() => {
+    if (page > 0 && page * RepoPageSize >= total) {
+      setPage(Math.max(0, Math.ceil(total / RepoPageSize) - 1));
+    }
+  }, [page, total]);
   const ingest = useStartIngest();
   const refresh = useRefreshLatest();
   const busy = ingest.isPending || refresh.isPending || status.data?.running;
@@ -72,6 +87,16 @@ export function RepoList({ relation, title }: { relation: RepoRelation; title: s
         isPending={repos.isPending}
         error={repos.error ? String(repos.error) : null}
       />
+      {status.data ? (
+        <DataPager
+          page={page}
+          pageSize={RepoPageSize}
+          total={total}
+          onPageChange={setPage}
+          label="repositories"
+          testId={`repos-pager-${relation}`}
+        />
+      ) : null}
     </div>
   );
 }

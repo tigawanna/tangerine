@@ -183,15 +183,15 @@ func TestSyncCrawlsStoresEmbedsAndPrunes(t *testing.T) {
 		t.Fatalf("ran = %v, embeds = %d", ran, embedder.calls)
 	}
 	// The WebView reads this list from the store, not from GitHub.
-	owned, err := svc.List("owner", 500)
+	owned, err := svc.List("owner", 500, 0)
 	if err != nil || len(owned) != 2 {
 		t.Fatalf("List(owner) = %d, %v; want 2", len(owned), err)
 	}
-	starred, err := svc.List("star", 500)
+	starred, err := svc.List("star", 500, 0)
 	if err != nil || len(starred) != 250 {
 		t.Fatalf("List(star) = %d, %v; want 250", len(starred), err)
 	}
-	if _, err := svc.List("nope", 10); err == nil {
+	if _, err := svc.List("nope", 10, 0); err == nil {
 		t.Fatal("List with an unknown relation should fail")
 	}
 	status, err := svc.Status()

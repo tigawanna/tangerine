@@ -2,42 +2,74 @@ package embeddings
 
 import "context"
 
-// LiteRTService is the WebView's handle on the LiteRT runtime. Only these methods
-// are exposed to the frontend: LiteRTRuntime itself also has Embed and Close,
-// which the UI must not be able to call. Wails binds every exported method of a
-// registered service, so the wrapper is what limits the surface.
+// EmbeddingRuntime is one usable local embedding backend: LiteRTRuntime runs
+// a single .tflite model, EmbeddingGemmaModel runs a .litertlm bundle. The
+// EmbeddingModelManager holds whichever is active behind this interface.
+type EmbeddingRuntime interface {
+	Model() string
+	Configured() bool
+	Prepare(ctx context.Context) error
+	Embed(ctx context.Context, text string) ([]float32, error)
+	Status() Progress
+	Close() error
+}
+
+// LiteRTService is the WebView's handle on the embedding model manager. Only
+// these methods are exposed to the frontend: the manager also has Embed and
+// Close, which the UI must not be able to call. Wails binds every exported
+// method of a registered service, so the wrapper is what limits the surface.
 type LiteRTService struct {
-	runtime *LiteRTRuntime
+	models *EmbeddingModelManager
 }
 
-// NewLiteRTService wraps runtime for application.NewService.
-func NewLiteRTService(runtime *LiteRTRuntime) *LiteRTService {
-	return &LiteRTService{runtime: runtime}
+// NewLiteRTService wraps the model manager for application.NewService.
+func NewLiteRTService(models *EmbeddingModelManager) *LiteRTService {
+	return &LiteRTService{models: models}
 }
 
-// Status reports the latest runtime download progress. The UI calls it when
-// it opens, to catch a download that started before it subscribed.
+// Status reports the latest download or preparation progress. The UI calls
+// it when it opens, to catch work that started before it subscribed.
 func (s *LiteRTService) Status() Progress {
-	return s.runtime.Status()
+	return s.models.Status()
 }
 
-// Prepare downloads and verifies the LiteRT runtime. It is idempotent and
-// safe to call again; progress arrives through ProgressEvent. The UI calls it
-// when the user enables local AI, so the first embed does not pay the cost.
+// Prepare downloads the active model when needed and stages its runtime. It
+// is idempotent and safe to call again; progress arrives through
+// ProgressEvent. The UI calls it when the user enables local AI.
 func (s *LiteRTService) Prepare() error {
 	// No request context here: a bound method has none injected, and a cold
 	// download can take minutes. Cancellation would need a Wails shutdown
 	// hook, not a timeout.
-	return s.runtime.Prepare(context.Background())
+	return s.models.Prepare(context.Background())
 }
 
-// ModelName is the configured embedding model's store key ("" when none).
+// ModelName is the active embedding model's store key ("" when none).
 func (s *LiteRTService) ModelName() string {
-	return s.runtime.Model()
+	return s.models.Model()
 }
 
-// ModelConfigured reports whether a .tflite model is set. Until one ships,
-// the settings page shows the runtime row only.
+// ModelConfigured reports whether a model is selected.
 func (s *LiteRTService) ModelConfigured() bool {
-	return s.runtime.Configured()
+	return s.models.Configured()
+}
+
+// Models lists every catalog model with its download and active state.
+func (s *LiteRTService) Models() ([]EmbeddingModelStatus, error) {
+	return s.models.Models()
+}
+
+// DownloadModel fetches one catalog model into the local cache. Progress
+// arrives through ProgressEvent; the call returns when the file is complete.
+func (s *LiteRTService) DownloadModel(id string) error {
+	return s.models.DownloadModel(context.Background(), id)
+}
+
+// SelectModel makes one downloaded model the active model for every session.
+func (s *LiteRTService) SelectModel(id string) error {
+	return s.models.SelectModel(context.Background(), id)
+}
+
+// ActiveModel is the id of the model in use.
+func (s *LiteRTService) ActiveModel() string {
+	return s.models.ActiveModel()
 }

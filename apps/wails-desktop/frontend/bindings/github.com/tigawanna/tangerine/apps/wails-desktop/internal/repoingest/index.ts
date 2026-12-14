@@ -7,6 +7,9 @@ export {
 };
 
 export type {
+    EmbeddingRow,
+    EmbeddingRowFilter,
+    EmbeddingRowPage,
     IngestProgress,
     IngestStatus
 } from "./models.js";

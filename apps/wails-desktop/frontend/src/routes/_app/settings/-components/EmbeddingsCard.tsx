@@ -33,7 +33,8 @@ function runtimeStatus({
 
 /**
  * Settings section for local AI: one switch gates everything below it. The
- * runtime is downloaded on demand and shared across apps; models come later.
+ * LiteRT runtime and the embedding model are downloaded on demand, and both
+ * report progress through the same embeddings:runtime event.
  */
 export function EmbeddingsCard() {
   const { enabled, enable, disable, progress, percent, preparing, error, model } =
@@ -72,7 +73,7 @@ export function EmbeddingsCard() {
           <div className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 text-sm">
               <Cpu className="size-4 text-primary" aria-hidden />
-              LiteRT runtime
+              Local AI components
             </span>
             <span
               className="flex items-center gap-1.5 text-xs text-muted-foreground"

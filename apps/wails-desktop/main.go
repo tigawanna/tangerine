@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/adrg/xdg"
@@ -57,25 +58,41 @@ func main() {
 		return authService.GithubAccessToken()
 	}, ghOpts)
 
-	// Local AI: the LiteRT runtime is downloaded on demand (see the settings
-	// page's AI section); the native library is never linked into the binary.
-	// Set TANGERINE_EMBEDDING_MODEL to a .tflite file to actually embed.
-	embeddingRuntime := embeddings.NewLiteRTRuntime(embeddings.RuntimeOptions{
-		ModelPath: os.Getenv(embeddings.ModelEnvVar),
+	// Local AI: the LiteRT runtime and models are downloaded on demand (see
+	// the settings page's AI section); the native library is never linked into
+	// the binary. The model manager owns the user's model choice and persists it.
+	onEmbeddingProgress := func(p embeddings.Progress) {
 		// Forwarded as embeddings:runtime so a long first download reads as
 		// "downloading the runtime", not as a stuck embed job.
-		OnProgress: func(p embeddings.Progress) {
-			if app := application.Get(); app != nil {
-				app.Event.Emit(embeddings.ProgressEvent, p)
-			}
-		},
+		if app := application.Get(); app != nil {
+			app.Event.Emit(embeddings.ProgressEvent, p)
+		}
+	}
+	catalog := embeddings.DefaultEmbeddingModelCatalog()
+	if source := os.Getenv(embeddings.ModelEnvVar); source != "" {
+		// Developer override: any bundle URL/path or plain .tflite, listed
+		// first so it is easy to pick in the UI.
+		catalog = append([]embeddings.EmbeddingModelDescriptor{embeddings.CustomEmbeddingModelDescriptor(source)}, catalog...)
+	}
+	sequenceLength := 0
+	if raw := os.Getenv(embeddings.EmbeddingGemmaSequenceLengthEnvVar); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			sequenceLength = parsed
+		}
+	}
+	embeddingModels := embeddings.NewEmbeddingModelManager(embeddings.EmbeddingModelManagerOptions{
+		Catalog:         catalog,
+		ModelsDir:       filepath.Join(xdg.CacheHome, "Tangerine", "embeddings"),
+		PreferencesPath: filepath.Join(xdg.ConfigHome, "Tangerine", "embeddings.json"),
+		SequenceLength:  sequenceLength,
+		OnProgress:      onEmbeddingProgress,
 	})
-	defer embeddingRuntime.Close()
+	defer embeddingModels.Close()
 
 	// The stub keeps the pipeline running until a model is configured.
 	embedder := repoingest.Embedder(repoingest.StubEmbedder{})
-	if embeddingRuntime.Configured() {
-		embedder = embeddingRuntime
+	if embeddingModels.Configured() {
+		embedder = embeddingModels
 	}
 
 	repos := repoingest.NewRepoIngestService(repoingest.RepoIngestDeps{
@@ -108,7 +125,7 @@ func main() {
 			// Before jobs: the store opens before handlers run, closes after.
 			application.NewService(repos),
 			application.NewService(jobs),
-			application.NewService(embeddings.NewLiteRTService(embeddingRuntime)),
+			application.NewService(embeddings.NewLiteRTService(embeddingModels)),
 		},
 		// One window: a second launch focuses the first instead.
 		SingleInstance: &application.SingleInstanceOptions{

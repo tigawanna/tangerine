@@ -115,3 +115,10 @@ export function useEmbeddingsRuntime() {
   const percent = progress?.phase === "ready" ? 100 : highWater;
   return { enabled, enable, disable, progress, percent, preparing, error, model };
 }
+
+/** Latest embeddings:runtime event, for pages that do not own the enable switch. */
+export function useRuntimeProgress(): Progress | null {
+  const [progress, setProgress] = useState<Progress | null>(null);
+  useEffect(() => subscribeToRuntimeProgress(setProgress), []);
+  return progress;
+}

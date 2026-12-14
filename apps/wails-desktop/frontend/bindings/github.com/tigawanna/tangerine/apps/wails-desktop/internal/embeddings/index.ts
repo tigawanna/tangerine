@@ -7,5 +7,6 @@ export {
 };
 
 export type {
+    EmbeddingModelStatus,
     Progress
 } from "./models.js";

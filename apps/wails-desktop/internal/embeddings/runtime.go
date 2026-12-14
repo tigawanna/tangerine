@@ -23,8 +23,9 @@ import (
 	"github.com/vladimirvivien/litert-go/pkg/tensor"
 )
 
-// ModelEnvVar names the .tflite embedding model. When it is unset the app
-// keeps repoingest.StubEmbedder{} and this package stays dormant.
+// ModelEnvVar names the embedding model source: a local .tflite file, or a
+// .litertlm EmbeddingGemma bundle (local path or http URL). When it is unset
+// the app keeps repoingest.StubEmbedder{} and this package stays dormant.
 const ModelEnvVar = "TANGERINE_EMBEDDING_MODEL"
 
 // ProgressEvent fires while the LiteRT runtime is staged. Payload: Progress.
@@ -218,8 +219,15 @@ func (r *LiteRTRuntime) openLocked(ctx context.Context) (*litert.Engine, error) 
 // libDirLocked finds libLiteRt, downloading it once if needed. The caller
 // holds r.mu.
 func (r *LiteRTRuntime) libDirLocked(ctx context.Context) (string, error) {
-	if r.opts.LibDir != "" {
-		return r.opts.LibDir, nil
+	return stageLiteRTLibrary(ctx, r.opts.LibDir, r.opts.CacheDir, r.opts.Logf, r.emit)
+}
+
+// stageLiteRTLibrary finds libLiteRt, downloading it once if needed. Both
+// runtimes share it: the native library does not depend on the model format.
+// libDir wins, then litert-go's LITERT_LIB override, then a staged download.
+func stageLiteRTLibrary(ctx context.Context, libDir, cacheDir string, logf func(string, ...any), emit func(Progress)) (string, error) {
+	if libDir != "" {
+		return libDir, nil
 	}
 	// loader.EnvVar is litert-go's own "LITERT_LIB" override; honor it before
 	// downloading anything.
@@ -229,27 +237,27 @@ func (r *LiteRTRuntime) libDirLocked(ctx context.Context) (string, error) {
 	// Fetch verifies checksums and reuses an already staged directory, so it
 	// is only slow the first time. With no WithDir it stages into litert-go's
 	// shared cache, which other apps using litert-go reuse too.
-	r.emit(Progress{Phase: PhaseChecking})
+	emit(Progress{Phase: PhaseChecking})
 	opts := []libfetch.Option{}
-	if r.opts.CacheDir != "" {
-		opts = append(opts, libfetch.WithDir(r.opts.CacheDir))
+	if cacheDir != "" {
+		opts = append(opts, libfetch.WithDir(cacheDir))
 	}
-	if r.opts.Logf != nil {
-		opts = append(opts, libfetch.WithLogf(r.opts.Logf))
+	if logf != nil {
+		opts = append(opts, libfetch.WithLogf(logf))
 	}
 	// libfetch has no progress hook, but it downloads through the HTTP client
 	// we give it: wrapping the transport counts body bytes and reports them.
 	opts = append(opts, libfetch.WithHTTPClient(&http.Client{Transport: progressTransport{
 		emit: func(file string, read, total int64) {
-			r.emit(Progress{Phase: PhaseDownloading, File: file, Bytes: read, Total: total})
+			emit(Progress{Phase: PhaseDownloading, File: file, Bytes: read, Total: total})
 		},
 	}}))
 	dir, err := libfetch.Fetch(ctx, libfetch.LatestVersion, opts...)
 	if err != nil {
-		r.emit(Progress{Phase: PhaseFailed})
+		emit(Progress{Phase: PhaseFailed})
 		return "", fmt.Errorf("embeddings: stage LiteRT runtime: %w", err)
 	}
-	r.emit(Progress{Phase: PhaseReady})
+	emit(Progress{Phase: PhaseReady})
 	return dir, nil
 }
 

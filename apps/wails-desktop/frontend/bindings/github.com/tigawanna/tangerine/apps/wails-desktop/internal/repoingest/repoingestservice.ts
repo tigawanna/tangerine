@@ -27,12 +27,36 @@ export function EmbedMissing(): $CancellablePromise<number> {
 }
 
 /**
- * List returns the signed-in viewer's stored repos for a relation ("owner" or
- * "star"). This is a local store read, not a GitHub call, so the WebView can
- * refresh it as often as it likes.
+ * EmbeddingModels counts stored vectors per model, for the filter and the
+ * storage view.
  */
-export function List(relation: string, limit: number): $CancellablePromise<store$0.ListedRepo[] | null> {
-    return $Call.ByID(440470205, relation, limit);
+export function EmbeddingModels(): $CancellablePromise<store$0.EmbeddingModelSummary[] | null> {
+    return $Call.ByID(3107572968);
+}
+
+/**
+ * List returns one page of the signed-in viewer's stored repos for a relation
+ * ("owner" or "star"). This is a local store read, not a GitHub call, so the
+ * WebView can refresh it as often as it likes; Status counts the pages.
+ */
+export function List(relation: string, limit: number, offset: number): $CancellablePromise<store$0.ListedRepo[] | null> {
+    return $Call.ByID(440470205, relation, limit, offset);
+}
+
+/**
+ * ListEmbeddings returns one page (max 50) of stored vectors, optionally
+ * filtered by model and optionally with the vector values.
+ */
+export function ListEmbeddings(filter: $models.EmbeddingRowFilter): $CancellablePromise<$models.EmbeddingRowPage> {
+    return $Call.ByID(1151855227, filter);
+}
+
+/**
+ * PurgeEmbeddings deletes every stored vector of one model and reports how
+ * many rows went away. Repos and links stay; the model can re-embed them.
+ */
+export function PurgeEmbeddings(model: string): $CancellablePromise<number> {
+    return $Call.ByID(1298451514, model);
 }
 
 /**

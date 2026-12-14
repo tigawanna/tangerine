@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppLayoutRouteImport } from './routes/_app/layout'
 import { Route as AuthIndexRouteImport } from './routes/auth/index'
+import { Route as AppEmbeddingsIndexRouteImport } from './routes/_app/embeddings/index'
 import { Route as AppProfileIndexRouteImport } from './routes/_app/profile/index'
 import { Route as AppReposIndexRouteImport } from './routes/_app/repos/index'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
@@ -30,6 +31,11 @@ const AuthIndexRoute = AuthIndexRouteImport.update({
   id: '/auth/',
   path: '/auth/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AppEmbeddingsIndexRoute = AppEmbeddingsIndexRouteImport.update({
+  id: '/embeddings/',
+  path: '/embeddings/',
+  getParentRoute: () => AppLayoutRoute,
 } as any)
 const AppProfileIndexRoute = AppProfileIndexRouteImport.update({
   id: '/profile/',
@@ -55,6 +61,7 @@ const AppStarsIndexRoute = AppStarsIndexRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth/': typeof AuthIndexRoute
+  '/embeddings/': typeof AppEmbeddingsIndexRoute
   '/profile/': typeof AppProfileIndexRoute
   '/repos/': typeof AppReposIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
@@ -63,6 +70,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthIndexRoute
+  '/embeddings': typeof AppEmbeddingsIndexRoute
   '/profile': typeof AppProfileIndexRoute
   '/repos': typeof AppReposIndexRoute
   '/settings': typeof AppSettingsIndexRoute
@@ -73,6 +81,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppLayoutRouteWithChildren
   '/auth/': typeof AuthIndexRoute
+  '/_app/embeddings/': typeof AppEmbeddingsIndexRoute
   '/_app/profile/': typeof AppProfileIndexRoute
   '/_app/repos/': typeof AppReposIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
@@ -80,14 +89,29 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth/' | '/profile/' | '/repos/' | '/settings/' | '/stars/'
+  fullPaths:
+    | '/'
+    | '/auth/'
+    | '/embeddings/'
+    | '/profile/'
+    | '/repos/'
+    | '/settings/'
+    | '/stars/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/profile' | '/repos' | '/settings' | '/stars'
+  to:
+    | '/'
+    | '/auth'
+    | '/embeddings'
+    | '/profile'
+    | '/repos'
+    | '/settings'
+    | '/stars'
   id:
     | '__root__'
     | '/'
     | '/_app'
     | '/auth/'
+    | '/_app/embeddings/'
     | '/_app/profile/'
     | '/_app/repos/'
     | '/_app/settings/'
@@ -123,6 +147,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/embeddings/': {
+      id: '/_app/embeddings/'
+      path: '/embeddings'
+      fullPath: '/embeddings/'
+      preLoaderRoute: typeof AppEmbeddingsIndexRouteImport
+      parentRoute: typeof AppLayoutRoute
+    }
     '/_app/profile/': {
       id: '/_app/profile/'
       path: '/profile'
@@ -155,6 +186,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppLayoutRouteChildren {
+  AppEmbeddingsIndexRoute: typeof AppEmbeddingsIndexRoute
   AppProfileIndexRoute: typeof AppProfileIndexRoute
   AppReposIndexRoute: typeof AppReposIndexRoute
   AppSettingsIndexRoute: typeof AppSettingsIndexRoute
@@ -162,6 +194,7 @@ interface AppLayoutRouteChildren {
 }
 
 const AppLayoutRouteChildren: AppLayoutRouteChildren = {
+  AppEmbeddingsIndexRoute: AppEmbeddingsIndexRoute,
   AppProfileIndexRoute: AppProfileIndexRoute,
   AppReposIndexRoute: AppReposIndexRoute,
   AppSettingsIndexRoute: AppSettingsIndexRoute,

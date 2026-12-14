@@ -61,10 +61,10 @@ func (s *RepoIngestService) Status() (IngestStatus, error) {
 	return out, nil
 }
 
-// List returns the signed-in viewer's stored repos for a relation ("owner" or
-// "star"). This is a local store read, not a GitHub call, so the WebView can
-// refresh it as often as it likes.
-func (s *RepoIngestService) List(relation string, limit int) ([]store.ListedRepo, error) {
+// List returns one page of the signed-in viewer's stored repos for a relation
+// ("owner" or "star"). This is a local store read, not a GitHub call, so the
+// WebView can refresh it as often as it likes; Status counts the pages.
+func (s *RepoIngestService) List(relation string, limit, offset int) ([]store.ListedRepo, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	viewer := s.d.Viewer()
@@ -79,7 +79,7 @@ func (s *RepoIngestService) List(relation string, limit int) ([]store.ListedRepo
 	if rel != store.Owner && rel != store.Star {
 		return nil, fmt.Errorf("repoingest: unknown relation %q", relation)
 	}
-	return db.ListRepos(ctx, viewer, rel, limit, 0)
+	return db.ListRepos(ctx, viewer, rel, limit, offset)
 }
 
 // EmbedMissing queues an embed job for every stored repo without a vector

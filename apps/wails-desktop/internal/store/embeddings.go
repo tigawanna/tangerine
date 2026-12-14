@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -39,7 +41,7 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 	_ = json.Unmarshal([]byte(row.Topics), &topics)
 
 	var b strings.Builder
-	
+
 	b.WriteString(row.FullName)
 	if row.Description.String != "" {
 		b.WriteString("\n")
@@ -91,6 +93,113 @@ func (s *Store) SaveEmbedding(ctx context.Context, id int64, model string, chunk
 // ReposWithoutEmbedding lists the repos with no chunk-0 embedding by model.
 func (s *Store) ReposWithoutEmbedding(ctx context.Context, model string) ([]int64, error) {
 	return s.q.ReposWithoutEmbedding(ctx, model)
+}
+
+// MaxEmbeddingPageSize caps every embeddings listing: 50 rows fit a screen
+// and keep a page (with vectors) a few hundred kilobytes.
+const MaxEmbeddingPageSize = 50
+
+// EmbeddingModelSummary is one model's stored vector count.
+type EmbeddingModelSummary struct {
+	Model string `json:"model"`
+	Rows  int64  `json:"rows"`
+}
+
+// EmbeddingRow is one stored vector, with its repo.
+type EmbeddingRow struct {
+	RepoID       int64
+	RepoFullName string
+	Model        string
+	Chunk        int
+	ContentHash  string
+	EmbeddedAt   string
+	Dimensions   int
+	Vector       []float32
+}
+
+// EmbeddingPage is one page of stored vectors plus the filtered total.
+type EmbeddingPage struct {
+	Rows   []EmbeddingRow
+	Total  int64
+	Limit  int
+	Offset int
+}
+
+// EmbeddingModelSummaries counts stored vectors per model.
+func (s *Store) EmbeddingModelSummaries(ctx context.Context) ([]EmbeddingModelSummary, error) {
+	rows, err := s.q.EmbeddingModelSummaries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]EmbeddingModelSummary, len(rows))
+	for i, row := range rows {
+		summaries[i] = EmbeddingModelSummary{Model: row.Model, Rows: row.EmbeddingCount}
+	}
+	return summaries, nil
+}
+
+// EmbeddingRows lists stored vectors, newest first. model "" means every
+// model; includeVector keeps the float32 values (dropped otherwise).
+func (s *Store) EmbeddingRows(ctx context.Context, model string, includeVector bool, limit, offset int) (EmbeddingPage, error) {
+	if limit <= 0 || limit > MaxEmbeddingPageSize {
+		limit = MaxEmbeddingPageSize
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	total, err := s.q.CountEmbeddingRows(ctx, storegen.CountEmbeddingRowsParams{Column1: model, Model: model})
+	if err != nil {
+		return EmbeddingPage{}, err
+	}
+	rows, err := s.q.ListEmbeddingRows(ctx, storegen.ListEmbeddingRowsParams{
+		Column1: model,
+		Model:   model,
+		Limit:   int64(limit),
+		Offset:  int64(offset),
+	})
+	if err != nil {
+		return EmbeddingPage{}, err
+	}
+	page := EmbeddingPage{Rows: make([]EmbeddingRow, len(rows)), Total: total, Limit: limit, Offset: offset}
+	for i, row := range rows {
+		embedding := EmbeddingRow{
+			RepoID:       row.RepoID,
+			RepoFullName: row.FullName,
+			Model:        row.Model,
+			Chunk:        int(row.Chunk),
+			ContentHash:  row.ContentHash,
+			EmbeddedAt:   row.EmbeddedAt,
+		}
+		// sqlc cannot know length()'s type or the F32_BLOB's, so both come
+		// back as nullable/interface values and are decoded here.
+		if row.EmbeddingBytes.Valid {
+			embedding.Dimensions = int(row.EmbeddingBytes.Int64) / 4
+		}
+		if includeVector {
+			blob, ok := row.Embedding.([]byte)
+			if !ok {
+				return EmbeddingPage{}, fmt.Errorf("store: embedding %d/%s is %T, want []byte", row.RepoID, row.Model, row.Embedding)
+			}
+			embedding.Vector = decodeFloat32Vector(blob)
+		}
+		page.Rows[i] = embedding
+	}
+	return page, nil
+}
+
+// DeleteEmbeddingModel purges one model's vectors and returns how many rows
+// went away. Repos are untouched, so the model can re-embed them later.
+func (s *Store) DeleteEmbeddingModel(ctx context.Context, model string) (int64, error) {
+	return s.q.DeleteEmbeddingModelRows(ctx, model)
+}
+
+// decodeFloat32Vector reads ext/vec's little-endian float32 blob.
+func decodeFloat32Vector(blob []byte) []float32 {
+	vector := make([]float32, len(blob)/4)
+	for i := range vector {
+		vector[i] = math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
+	}
+	return vector
 }
 
 // vectorJSON writes a float32 vector as the JSON array ext/vec parses.

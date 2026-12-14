@@ -1,7 +1,7 @@
 /* Sidebar entries. Add a route under routes/_app and list it here; tab labels
    and icons are read from this list too (shell/tabs/tab-labels.ts). */
 import type { LinkProps } from "@tanstack/react-router";
-import { BookMarked, type LucideIcon, Settings, Star, UserRound } from "lucide-react";
+import { BookMarked, Boxes, type LucideIcon, Settings, Star, UserRound } from "lucide-react";
 
 export type SidebarItem = {
   title: string;
@@ -14,6 +14,7 @@ export const primaryRoutes = [
   { title: "Profile", href: "/profile", icon: UserRound },
   { title: "Repositories", href: "/repos", icon: BookMarked },
   { title: "Starred", href: "/stars", icon: Star },
+  { title: "Embeddings", href: "/embeddings", icon: Boxes },
 ] satisfies SidebarItem[];
 
 /** Pinned to the bottom of the sidebar, above the account menu. */

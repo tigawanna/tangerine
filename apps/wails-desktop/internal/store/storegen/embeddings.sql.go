@@ -7,7 +7,41 @@ package storegen
 
 import (
 	"context"
+	"database/sql"
 )
+
+const countEmbeddingRows = `-- name: CountEmbeddingRows :one
+SELECT count(*)
+FROM repo_embeddings
+WHERE (? = '' OR model = ?)
+`
+
+type CountEmbeddingRowsParams struct {
+	Column1 interface{}
+	Model   string
+}
+
+// Total rows for a filter; ” means every model.
+func (q *Queries) CountEmbeddingRows(ctx context.Context, arg CountEmbeddingRowsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEmbeddingRows, arg.Column1, arg.Model)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteEmbeddingModelRows = `-- name: DeleteEmbeddingModelRows :execrows
+DELETE FROM repo_embeddings
+WHERE model = ?
+`
+
+// Purges one model's vectors; the repos stay and can be re-embedded.
+func (q *Queries) DeleteEmbeddingModelRows(ctx context.Context, model string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteEmbeddingModelRows, model)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
 
 const embeddingHash = `-- name: EmbeddingHash :one
 
@@ -30,6 +64,116 @@ func (q *Queries) EmbeddingHash(ctx context.Context, arg EmbeddingHashParams) (s
 	var content_hash string
 	err := row.Scan(&content_hash)
 	return content_hash, err
+}
+
+const embeddingModelSummaries = `-- name: EmbeddingModelSummaries :many
+SELECT model, count(*) AS embedding_count
+FROM repo_embeddings
+GROUP BY model
+ORDER BY model
+`
+
+type EmbeddingModelSummariesRow struct {
+	Model          string
+	EmbeddingCount int64
+}
+
+// One row per model that has ever embedded something: the storage view.
+func (q *Queries) EmbeddingModelSummaries(ctx context.Context) ([]EmbeddingModelSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, embeddingModelSummaries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EmbeddingModelSummariesRow{}
+	for rows.Next() {
+		var i EmbeddingModelSummariesRow
+		if err := rows.Scan(&i.Model, &i.EmbeddingCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEmbeddingRows = `-- name: ListEmbeddingRows :many
+SELECT
+	re.repo_id,
+	r.full_name,
+	re.model,
+	re.chunk,
+	re.content_hash,
+	re.embedded_at,
+	length(re.embedding) AS embedding_bytes,
+	re.embedding
+FROM repo_embeddings re
+JOIN repos r ON r.id = re.repo_id
+WHERE (? = '' OR re.model = ?)
+ORDER BY re.embedded_at DESC, re.repo_id, re.model
+LIMIT ? OFFSET ?
+`
+
+type ListEmbeddingRowsParams struct {
+	Column1 interface{}
+	Model   string
+	Limit   int64
+	Offset  int64
+}
+
+type ListEmbeddingRowsRow struct {
+	RepoID         int64
+	FullName       string
+	Model          string
+	Chunk          int64
+	ContentHash    string
+	EmbeddedAt     string
+	EmbeddingBytes sql.NullInt64
+	Embedding      interface{}
+}
+
+// Paged rows with their repo name; ” means every model. embedding is the
+// raw little-endian float32 blob, decoded in Go.
+func (q *Queries) ListEmbeddingRows(ctx context.Context, arg ListEmbeddingRowsParams) ([]ListEmbeddingRowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEmbeddingRows,
+		arg.Column1,
+		arg.Model,
+		arg.Limit,
+		arg.Offset,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEmbeddingRowsRow{}
+	for rows.Next() {
+		var i ListEmbeddingRowsRow
+		if err := rows.Scan(
+			&i.RepoID,
+			&i.FullName,
+			&i.Model,
+			&i.Chunk,
+			&i.ContentHash,
+			&i.EmbeddedAt,
+			&i.EmbeddingBytes,
+			&i.Embedding,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const saveEmbedding = `-- name: SaveEmbedding :exec

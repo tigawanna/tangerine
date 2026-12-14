@@ -9,6 +9,52 @@ import * as store$0 from "../store/models.js";
 import * as worker$0 from "../worker/models.js";
 
 /**
+ * EmbeddingRow is one stored vector as the WebView sees it.
+ */
+export interface EmbeddingRow {
+    "repoId": number;
+    "repoFullName": string;
+    "model": string;
+    "chunk": number;
+    "contentHash": string;
+    "embeddedAt": string;
+    "dimensions": number;
+    "vector"?: number[] | null;
+}
+
+/**
+ * EmbeddingRowFilter selects stored vectors for ListEmbeddings.
+ */
+export interface EmbeddingRowFilter {
+    /**
+     * Model limits the rows to one embedding model; empty means every model.
+     */
+    "model": string;
+
+    /**
+     * IncludeVectors carries the float32 values back, for inspecting or
+     * copying one; off by default because a page of 768-d vectors is ~150 KB.
+     */
+    "includeVectors": boolean;
+
+    /**
+     * Limit is capped at store.MaxEmbeddingPageSize (50) by the store.
+     */
+    "limit": number;
+    "offset": number;
+}
+
+/**
+ * EmbeddingRowPage is one page of stored vectors.
+ */
+export interface EmbeddingRowPage {
+    "rows": EmbeddingRow[] | null;
+    "total": number;
+    "limit": number;
+    "offset": number;
+}
+
+/**
  * IngestProgress is IngestProgressEvent's payload.
  */
 export interface IngestProgress {

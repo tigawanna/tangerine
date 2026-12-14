@@ -90,6 +90,8 @@ type ListReposByFullNameRow struct {
 	HasReadme   interface{}
 }
 
+// ByFullName is the sort order, not a lookup: this returns every repo linked
+// to viewer by the relation, not one repo matched on its full name.
 func (q *Queries) ListReposByFullName(ctx context.Context, arg ListReposByFullNameParams) ([]ListReposByFullNameRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReposByFullName,
 		arg.Viewer,

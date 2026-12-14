@@ -5,6 +5,7 @@ import {
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest";
 import type { ListedRepo } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/store";
 import {
+  keepPreviousData,
   type QueryClient,
   queryOptions,
   useMutation,
@@ -25,12 +26,20 @@ export const ingestStatusQueryOptions = queryOptions({
   staleTime: 2_000,
 });
 
-/** Stored repos for one relation. Never hits GitHub: the Go client does that. */
-export function repoListQueryOptions(relation: RepoRelation) {
+/** Rows per page for every repo list; the DOM is not virtualized. */
+export const RepoPageSize = 50;
+
+/**
+ * Stored repos for one relation, one page at a time. Never hits GitHub: the Go
+ * client does that. `offset` is `page * RepoPageSize`.
+ */
+export function repoListQueryOptions(relation: RepoRelation, offset: number) {
   return queryOptions({
-    queryKey: ["repos", "list", relation],
-    queryFn: () => RepoIngestService.List(relation, 500),
+    queryKey: ["repos", "list", relation, offset],
+    queryFn: () => RepoIngestService.List(relation, RepoPageSize, offset),
     staleTime: 30_000,
+    // Keep the current page on screen while the next one loads.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -68,7 +77,7 @@ export function useIngestStatus() {
   return useQuery(ingestStatusQueryOptions);
 }
 
-/** Stored repos for "owner" or "star". */
-export function useRepoList(relation: RepoRelation) {
-  return useQuery(repoListQueryOptions(relation));
+/** Stored repos for "owner" or "star", one page at a time. */
+export function useRepoList(relation: RepoRelation, offset: number) {
+  return useQuery(repoListQueryOptions(relation, offset));
 }
