@@ -43,7 +43,7 @@ func (e *apiError) Error() string {
 }
 
 // apiClient talks to apps/api's Better Auth routes with Bearer + Origin,
-// matching apiHeaders() in apps/deno-desktop/deno/auth/cookies.ts.
+// the same headers every native desktop client has to send.
 type apiClient struct {
 	http *http.Client
 	base string

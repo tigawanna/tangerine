@@ -53,8 +53,8 @@ type GitHubSignInProps = {
   /** PKCE / Electron deep-link params — preserve on `signIn.social`. */
   electronQuery?: ElectronAuthQuery;
   /**
-   * Deno Desktop loopback URL. When set, redirect the auth code here (query `token=`)
-   * instead of the custom scheme — Deno does not deliver open-url yet.
+   * Desktop loopback URL. When set, redirect the auth code here (query `token=`)
+   * instead of the custom scheme.
    */
   loopback?: string;
 };

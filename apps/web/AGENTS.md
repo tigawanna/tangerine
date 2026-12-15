@@ -26,7 +26,7 @@ Before editing files for a substantial task:
 
 **API:** Browser calls `VITE_APP_URL/api…` (proxied to Hono). `VITE_API_URL` is proxy upstream only (`:5000` locally). OAuth secrets live on the API; GitHub callback is the **web** origin: `{BETTER_AUTH_URL}/api/auth/callback/github` with `BETTER_AUTH_URL` = `VITE_APP_URL`.
 
-**Desktop OAuth (browser half):** `/auth` preserves PKCE, uses `transferUser` + `loopback` for Deno Desktop (or `ensureElectronRedirect` for Electron scheme).
+**Desktop OAuth (browser half):** `/auth` preserves PKCE, uses `transferUser` + `loopback` for the Wails desktop (or `ensureElectronRedirect` for the Electron scheme).
 
 **Deploy (Vercel):** Root = `apps/web`. Proxy + Turso + Hono packing details: [`docs/vercel-deploy.md`](../../docs/vercel-deploy.md). Set `VITE_APP_URL` (web) + `VITE_API_URL` (API upstream). API project `BETTER_AUTH_URL` must be the **web** URL. Auth secrets stay on the API.
 

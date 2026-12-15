@@ -1,15 +1,19 @@
 packages:
   - apps/web
-  - apps/deno-desktop
   - apps/electron
   - apps/api
   - apps/wails-desktop/frontend
   - packages/*
 
+# Never pull in a peer just because it is declared: optional peers (Next,
+# Electron, happy-dom) dragged whole unused runtimes and their CVEs into the
+# lockfile. Workspace packages declare what they actually use.
+autoInstallPeers: false
+
 catalog:
   lucide-react: ^0.561.0
-  tailwind-merge: ^3.6.0
-  tailwindcss: ^4.3.3
+  tailwind-merge: ^3.7.3
+  tailwindcss: ^4.3.5
   typescript: ^6.0.3
   vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
   vite-plus: 1.10.0
@@ -20,22 +24,32 @@ onlyBuiltDependencies:
   - esbuild
   - futurescript
   - protobufjs
-  - sharp
   - workerd
-  - electron
+
+peerDependencyRules:
+  # Optional peers of libraries we use server-side or in tests: installing them
+  # pulls whole unused runtimes (Next, Electron, happy-dom) and their CVEs.
+  ignoreMissing:
+    - next
+    - electron
+    - happy-dom
 
 overrides:
-  "@better-auth/api-key": 1.7.3
-  "@better-auth/core": 1.7.3
-  "@better-auth/utils": 0.4.2
-  better-auth: 1.7.3
+  "@better-auth/api-key": 1.7.30
+  "@better-auth/core": 1.7.30
+  "@better-auth/electron": 1.7.30
+  "@better-auth/utils": 0.5.3
+  "@esbuild-kit/core-utils>esbuild": 0.25.12
   "@types/react": ^19.2.14
   "@types/react-dom": ^19.2.3
-  "@better-auth/electron": 1.7.3
-  onnxruntime-node: 1.24.3
+  adm-zip: 0.6.1
+  better-auth: 1.7.30
+  better-call: 1.4.9
   onnxruntime-common: 1.24.3
+  onnxruntime-node: 1.24.3
   vite@*: "catalog:"
   vitest: 5.1.2
+
 packageExtensions:
   "@huggingface/transformers":
     dependencies:

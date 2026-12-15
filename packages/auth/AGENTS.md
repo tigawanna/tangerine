@@ -18,12 +18,12 @@ GitHub OAuth only — no email/password. App-specific wiring (plugins, DB adapte
 
 ## App patterns
 
-### Frontend → remote API (web / Deno Desktop UI)
+### Frontend → remote API (web / desktop UI)
 
 No Better Auth handler in the Start app — web proxies `/api/*` to `apps/api`:
 
 1. Web: `createAuthClient({ baseURL: VITE_APP_URL, basePath: "/api/auth", fetchOptions: { credentials: "include" } })`
-2. Desktop UI / Deno: may still use `VITE_API_URL` directly with Bearer / Electron plugins
+2. Desktop UI: may use `VITE_API_URL` directly with Bearer / Electron plugins
 3. OAuth secrets + `electron()` + Turso live only on `apps/api`; `BETTER_AUTH_URL` = public web origin
 
 ### Cookie session factory (optional / legacy)
@@ -40,9 +40,9 @@ App owns `betterAuth({ database: drizzleAdapter(...), plugins: [...] })`. Import
 
 Do **not** enable `emailAndPassword`. Use GitHub social + optional plugins (`admin`, `bearer`, `@better-auth/api-key`, `electron`).
 
-### Electron / Deno desktop
+### Electron / Wails desktop
 
-Auth **server** is `apps/api`. Electron holds the Better Auth Electron client in main; Deno Desktop uses PKCE + loopback in the Deno runtime. Web `/auth` is the browser half (`electronProxyClient` + PKCE / `loopback`).
+Auth **server** is `apps/api`. Electron holds the Better Auth Electron client in main; the Wails app runs PKCE + loopback in Go. Web `/auth` is the browser half (`electronProxyClient` + PKCE / `loopback`).
 
 ## GitHub App
 

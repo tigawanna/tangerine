@@ -21,7 +21,7 @@
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
-    "@types/node": "^25.2.0",
+    "@types/node": "^25.9.13",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

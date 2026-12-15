@@ -9,14 +9,13 @@ const authSearchSchema = z.object({
   returnTo: z.string().optional().default("/viewer"),
   /** Comma-separated optional scopes to pre-check (e.g. `user:follow,delete_repo`). */
   optScopes: z.string().optional(),
-  /** Better Auth Electron / Deno Desktop PKCE params (pass through to `signIn.social`). */
+  /** Better Auth desktop PKCE params (pass through to `signIn.social`). */
   client_id: z.string().optional(),
   state: z.string().optional(),
   code_challenge: z.string().optional(),
   /**
-   * Deno Desktop loopback callback (`http://127.0.0.1:<port>/callback`).
-   * When set, redirect the Electron auth code here instead of the custom scheme
-   * (Deno does not deliver open-url events yet — see denoland/deno#36796).
+   * Desktop loopback callback (`http://127.0.0.1:<port>/callback`).
+   * When set, redirect the auth code here instead of the custom scheme.
    */
   loopback: z.url().optional(),
 });
@@ -24,7 +23,7 @@ const authSearchSchema = z.object({
 export const Route = createFileRoute("/auth/")({
   validateSearch: (search) => authSearchSchema.parse(search),
   beforeLoad: async ({ search }) => {
-    // Electron / Deno desktop PKCE flow — stay on sign-in even if a web session exists.
+    // Desktop PKCE flow — stay on sign-in even if a web session exists.
     if (search.state && search.code_challenge) return;
 
     const session = await getSession();

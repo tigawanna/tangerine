@@ -9,8 +9,5 @@
   "editor.formatOnSave": true,
   "editor.formatOnSaveMode": "file",
   "typescript.tsdk": "node_modules/typescript/lib",
-  "typescript.enablePromptUseWorkspaceTsdk": true,
-  "deno.enable": true,
-  "deno.enablePaths": ["apps/deno-desktop"],
-  "deno.config": "apps/deno-desktop/deno.json"
+  "typescript.enablePromptUseWorkspaceTsdk": true
 }

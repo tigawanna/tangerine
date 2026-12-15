@@ -77,14 +77,14 @@ function createApiAuth() {
       ipAddress: {
         ipAddressHeaders: ["x-real-ip", "x-forwarded-for"],
       },
+      database: {
+        joins: true,
+      },
     },
     rateLimit: {
       enabled: true,
       window: 60,
       max: 100,
-    },
-    experimental: {
-      joins: true,
     },
   });
 }

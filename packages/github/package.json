@@ -21,9 +21,9 @@
     "test:watch": "vp test"
   },
   "dependencies": {
-    "gql.tada": "^1.11.3",
-    "graphql": "^17.0.2",
-    "octokit": "^5.0.5"
+    "gql.tada": "^1.11.6",
+    "graphql": "^17.1.0",
+    "octokit": "^5.0.7"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",

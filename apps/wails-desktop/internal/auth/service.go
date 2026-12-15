@@ -126,7 +126,7 @@ func (s *Service) Refresh() SessionInfo {
 }
 
 // StartSignIn opens apps/web /auth in the system browser with PKCE params and
-// the loopback URL, like requestAuth() in the Deno preload.
+// the loopback URL.
 func (s *Service) StartSignIn() error {
 	p, err := newPKCE()
 	if err != nil {

@@ -60,7 +60,7 @@ export function SignOut(): $CancellablePromise<void> {
 
 /**
  * StartSignIn opens apps/web /auth in the system browser with PKCE params and
- * the loopback URL, like requestAuth() in the Deno preload.
+ * the loopback URL.
  */
 export function StartSignIn(): $CancellablePromise<void> {
     return $Call.ByID(3025147371);

@@ -5,14 +5,13 @@ pnpm + Turbo monorepo. **Stack- and app-specific rules live in nested `AGENTS.md
 ## Apps
 
 - `apps/web` — TanStack Start (GitHub dashboard). See [`apps/web/AGENTS.md`](apps/web/AGENTS.md).
-- `apps/deno-desktop` — earlier take on the desktop app (not built in CI; kept for reference) via [`deno desktop`](https://docs.deno.com/runtime/desktop/) (TanStack Start auto-detect + HMR). See [`apps/deno-desktop/AGENTS.md`](apps/deno-desktop/AGENTS.md).
 - `apps/wails-desktop` — the shipped desktop app: Wails v3 (Go auth/jobs + React WebView); Go module in root `go.work`. Released by `.github/workflows/desktop-release.yml`, installed via `scripts/install.sh` / `install.ps1`. See [`apps/wails-desktop/AGENTS.md`](apps/wails-desktop/AGENTS.md).
 - `apps/electron` — Electron + electron-vite shell (Better Auth Electron → `apps/api`). See [`apps/electron/AGENTS.md`](apps/electron/AGENTS.md).
 - `apps/api` — Hono API + Turso + Better Auth. See [`apps/api/AGENTS.md`](apps/api/AGENTS.md).
 
 Shared libraries live in `packages/*`. Auth is [`packages/auth`](packages/auth/AGENTS.md) (GitHub-only Better Auth pieces; apps own wiring). Auth flows: [`docs/auth.md`](docs/auth.md). Vercel / Turso / `/api` proxy: [`docs/vercel-deploy.md`](docs/vercel-deploy.md). SQLite engine consolidation, goose and sqlc for Go apps: [`docs/sqlite-consolidation.md`](docs/sqlite-consolidation.md).
 
-Add a new app under `apps/<name>/` with its own `AGENTS.md` when the stack or product conventions differ (e.g. Next.js, Expo, Deno).
+Add a new app under `apps/<name>/` with its own `AGENTS.md` when the stack or product conventions differ (e.g. Next.js, Expo, Electron).
 
 <!--VITE PLUS START-->
 
@@ -47,7 +46,7 @@ release. Add a tool name to select part of the graph. For example, run
 
 **Code:** React 19 Compiler — no `useMemo` / `useCallback` / `React.memo`. `@/` imports. `satisfies`. Zod v4 (`z.email()` / `z.url()`). JSDoc on utils. No `any` or type-hiding casts. `catch` is `unknown`.
 
-**Naming:** Optimize for a reader who has never opened the file, not for the shortest identifier. Give types, functions and constants the domain they belong to: `QueuedJob` not `Job`, `JobHandler` not `Handler` (which reads as an HTTP handler), `JobQueueService` not `Service`, `MaxConcurrentJobs` not `Workers`. If several packages each have a `Service`, qualify it with its domain. Avoid bare names that collide with concepts in other layers (`Handler`, `Event`, `Store`, `Client`, `Service`) unless a qualifier makes the meaning unambiguous — the name should say what it does without opening the file. A one-way import is an **ingest**, not a *sync* ("sync" implies two-way reconciliation).
+**Naming:** Optimize for a reader who has never opened the file, not for the shortest identifier. Give types, functions and constants the domain they belong to: `QueuedJob` not `Job`, `JobHandler` not `Handler` (which reads as an HTTP handler), `JobQueueService` not `Service`, `MaxConcurrentJobs` not `Workers`. If several packages each have a `Service`, qualify it with its domain. Avoid bare names that collide with concepts in other layers (`Handler`, `Event`, `Store`, `Client`, `Service`) unless a qualifier makes the meaning unambiguous — the name should say what it does without opening the file. A one-way import is an **ingest**, not a _sync_ ("sync" implies two-way reconciliation).
 
 **Control flow:** Prefer early returns over nested `if`s and JSX ternary soup. Guard pending/empty/error first, then the happy path. One-line `cond ? a : b` is fine; stacked ternaries in JSX are not — extract a helper or early-return.
 

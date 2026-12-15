@@ -1,7 +1,7 @@
 // Package auth signs the Wails desktop app in to apps/api (Better Auth +
-// GitHub) through the system browser. It is the Go port of the Deno preload in
-// apps/deno-desktop/deno/auth: PKCE and a 127.0.0.1 loopback in the native process,
-// apps/web /auth in the browser, then POST /api/auth/electron/token.
+// GitHub) through the system browser: PKCE and a 127.0.0.1 loopback in the
+// native process, apps/web /auth in the browser, then POST
+// /api/auth/electron/token.
 //
 // The WebView never sees the PKCE verifier or the session token; it asks this
 // service for the session (user profile) and, when it needs GitHub, for a
@@ -20,7 +20,7 @@ import (
 var (
 	apiBaseURL   = "http://localhost:5000"
 	signInURL    = "http://localhost:3064/auth"
-	loopbackPort = "17833" // Deno desktop uses 17832
+	loopbackPort = "17833"
 )
 
 const (

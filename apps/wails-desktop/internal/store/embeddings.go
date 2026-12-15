@@ -17,7 +17,7 @@ import (
 )
 
 // EmbeddingDims is the width of repo_embeddings.embedding: EmbeddingGemma's
-// 768, as in apps/deno-desktop. Another width needs a migration.
+// 768. Another width needs a migration.
 const EmbeddingDims = 768
 
 // Document is the text embedded for a repo, and its hash.

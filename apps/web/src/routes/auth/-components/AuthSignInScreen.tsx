@@ -17,7 +17,7 @@ type AuthSignInScreenProps = {
     state?: string;
     code_challenge?: string;
   };
-  /** Deno Desktop loopback callback URL. */
+  /** Desktop loopback callback URL. */
   loopback?: string;
 };
 

@@ -1,6 +1,6 @@
 # Wails desktop (Go + React)
 
-Native desktop shell on [Wails v3](https://v3.wails.io/). Go owns auth, background jobs and (later) data; the React WebView is UI only. Successor to the Deno app in [`apps/deno-desktop`](../deno-desktop/AGENTS.md), which stays as the reference.
+Native desktop shell on [Wails v3](https://v3.wails.io/). Go owns auth, background jobs and (later) data; the React WebView is UI only.
 
 Shared monorepo rules: root [`AGENTS.md`](../../AGENTS.md). Auth flows: [`docs/auth.md`](../../docs/auth.md). SQLite engine choice, goose migrations and sqlc codegen: [`docs/sqlite-consolidation.md`](../../docs/sqlite-consolidation.md).
 
@@ -9,10 +9,10 @@ Shared monorepo rules: root [`AGENTS.md`](../../AGENTS.md). Auth flows: [`docs/a
 | Path                     | What                                                                                  |
 | ------------------------ | ------------------------------------------------------------------------------------- |
 | `main.go`, `devenv.go`   | Thin entry: app, window, service wiring, single instance, dev env                     |
-| `internal/auth/`         | Better Auth desktop sign-in (Go port of `apps/deno-desktop/deno/auth`)                |
+| `internal/auth/`         | Better Auth desktop sign-in (PKCE + loopback, in Go)                                  |
 | `internal/worker/`       | Background job queue on [liustack/sqlite](https://github.com/liustack/sqlite) `queue` |
 | `internal/store/`        | Main database: local SQLite file (`liustack/sqlite` + `ext/vec`), repos + embeddings  |
-| `internal/embeddings/`   | LiteRT runtime and the EmbeddingGemma `.litertlm` pipeline; its WebView service      |
+| `internal/embeddings/`   | LiteRT runtime and the EmbeddingGemma `.litertlm` pipeline; its WebView service       |
 | `internal/github/`       | GitHub REST client: owned/starred lists, READMEs, rate-limit waits                    |
 | `internal/repoingest/`   | Repo ingest jobs (crawl → README → embed) and its WebView service                     |
 | `frontend/`              | `@repo/wails-desktop`: Vite+ / React 19 / TanStack Router + Query / shadcn + DaisyUI  |
@@ -28,7 +28,7 @@ Turbo sees this directory as the Go package `wails-desktop` (via root `go.work` 
 
 | Command              | What it does                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------ |
-| `pnpm dev`           | `api` + `web` + this app; skips the Deno desktop                                     |
+| `pnpm dev`           | `api` + `web` + other JS apps; skips this native shell                               |
 | `pnpm dev:wails:all` | `api` + `web` + this app (`wails3 task dev`)                                         |
 | `pnpm wails:dev`     | This app only (needs `api` :5000 and `web` :3064)                                    |
 | `pnpm wails:build`   | Frontend build + `wails3 build` → `apps/wails-desktop/bin/`                          |
@@ -39,7 +39,7 @@ Vite dev server: **:3074** (`WAILS_VITE_PORT`). Regenerate bindings after changi
 
 ## Auth
 
-Same flow as the Deno app, same `apps/api` + `apps/web` halves, nothing new on the server:
+Same flow as the web sign-in, same `apps/api` + `apps/web` halves, nothing new on the server:
 
 1. UI calls `Service.StartSignIn()`. Go makes PKCE (verifier stays in Go) and opens `TANGERINE_SIGN_IN_URL` (`apps/web` `/auth`) with `client_id=electron`, `state`, `code_challenge`, `loopback`.
 2. The loopback on `127.0.0.1:17833` starts at app startup (random port if busy; the URL always has the bound port). `/health`, `/callback?token=`, CORS + Private Network Access headers.
@@ -50,7 +50,7 @@ Same flow as the Deno app, same `apps/api` + `apps/web` halves, nothing new on t
 
 The WebView reads the session with `Service.Session()` and the `auth:changed` event ([`src/data-access-layer/auth/session.ts`](frontend/src/data-access-layer/auth/session.ts)). GitHub calls get a token per request from `Service.GithubAccessToken()`.
 
-`.env` (dev only, read by `devenv.go` when `wails3 dev` runs): see [`.env.example`](.env.example). Deno names (`VITE_API_URL`, `VITE_SIGN_IN_URL`) work too. Release builds use the ldflags defaults in [`internal/auth/config.go`](internal/auth/config.go).
+`.env` (dev only, read by `devenv.go` when `wails3 dev` runs): see [`.env.example`](.env.example). `VITE_API_URL` and `VITE_SIGN_IN_URL` are accepted as aliases too. Release builds use the ldflags defaults in [`internal/auth/config.go`](internal/auth/config.go).
 
 ## Worker
 
@@ -94,6 +94,7 @@ Root conventions apply to `frontend/` (React Compiler, `@/` imports, shadcn in `
 Go: exported methods on a bound service are callable from the WebView. Use package functions (like `auth.OnSignedIn`, `worker.RegisterJobHandler`) for Go-only wiring. Never log tokens, codes or verifiers.
 
 # User's QOL
+
 Comment for the learner. The user knows the frontend well but is learning Go and Wails. Add 1–2 line comments that teach, not restate code — err on the side of more when they're informative.
 
 Structs with many methods: one line per method on what it does and why it exists.

@@ -31,17 +31,6 @@ curl -fsSL https://raw.githubusercontent.com/tigawanna/tangerine/main/scripts/in
 
 On Windows (PowerShell): `irm https://raw.githubusercontent.com/tigawanna/tangerine/main/scripts/install.ps1 | iex`. Details: [`apps/wails-desktop/AGENTS.md`](apps/wails-desktop/AGENTS.md).
 
-### Deno desktop app (`apps/deno-desktop`, not released)
-
-A local-first research tool for your GitHub corpus.
-
-- Sign in with GitHub through the system browser; the session lives on disk, not in the webview.
-- Crawl your owned or starred repos into an embedded Postgres database (PGlite + pgvector).
-- Extract READMEs, manifests, languages, and monorepo structure with the shared spelunk pipeline.
-- Embed repos on-device with **EmbeddingGemma** on ONNX Runtime.
-- Ask for "graph databases in Rust" and get a semantic, not keyword, result.
-- Watch long crawls and model downloads stream progress into the UI without blocking navigation.
-
 ### API (`apps/api`)
 
 The trust boundary. GitHub OAuth, sessions, roles, API keys, and desktop token handoff live here — never in the clients.
@@ -56,13 +45,11 @@ flowchart LR
     Web["apps/web<br/>TanStack Start + Relay"]
   end
 
-  subgraph Native["Desktop (Deno)"]
-    Desk["apps/deno-desktop<br/>TanStack Start UI"]
-    Preload["Deno preload<br/>PKCE + loopback + session jar"]
-    Elysia["Embedded Elysia API"]
-    Local[("PGlite + pgvector")]
-    Gemma["EmbeddingGemma<br/>ONNX Runtime"]
-    Queue[("Conveyor queue<br/>SQLite")]
+  subgraph Native["Desktop (Wails)"]
+    Desk["apps/wails-desktop<br/>React WebView"]
+    Go["Go services<br/>auth · jobs · store"]
+    Local[("SQLite<br/>repos + embeddings")]
+    Gemma["EmbeddingGemma<br/>LiteRT"]
   end
 
   API["apps/api<br/>Hono + Better Auth"]
@@ -73,23 +60,21 @@ flowchart LR
   Web -->|"GraphQL + OAuth token"| GH
   API --> DB
   API -->|"OAuth + token exchange"| GH
-  Desk --> Preload
-  Preload -->|"system browser sign-in"| Web
-  Preload -->|"token exchange"| API
-  Desk --> Elysia
-  Elysia --> Local
-  Elysia --> Queue
-  Elysia --> Gemma
-  Elysia -->|"crawl repos"| GH
+  Go -->|"system browser sign-in"| Web
+  Go -->|"token exchange"| API
+  Desk -->|"Wails bindings"| Go
+  Go --> Local
+  Go --> Gemma
+  Go -->|"crawl repos"| GH
 ```
 
 Two products, one codebase, shared contracts:
 
-| Surface | Rendering                                                  | Data                                                   | Auth                                    |
-| ------- | ---------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------- |
-| Web     | TanStack Start; landing prerendered, dashboard client-only | Relay → GitHub GraphQL; TanStack Query; typed Hono RPC | First-party cookies on the web origin   |
-| Desktop | TanStack Start inside Deno Desktop                         | Local Elysia API → PGlite / pgvector                   | Session jar written by the Deno preload |
-| API     | Hono on Node / Vercel                                      | Drizzle → Turso or local libSQL                        | Better Auth (GitHub only)               |
+| Surface | Rendering                                                  | Data                                                   | Auth                                  |
+| ------- | ---------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------- |
+| Web     | TanStack Start; landing prerendered, dashboard client-only | Relay → GitHub GraphQL; TanStack Query; typed Hono RPC | First-party cookies on the web origin |
+| Desktop | Wails v3 WebView (React)                                   | Go services → SQLite; EmbeddingGemma via LiteRT        | OS keychain session, GitHub via API   |
+| API     | Hono on Node / Vercel                                      | Drizzle → Turso or local libSQL                        | Better Auth (GitHub only)             |
 
 ---
 
@@ -233,58 +218,11 @@ Desktop clients reuse the same `/auth` page with PKCE parameters and a `loopback
 
 ---
 
-## Desktop: `apps/deno-desktop`
-
-A TanStack Start app packaged by [`deno desktop`](https://docs.deno.com/runtime/desktop/) into a native window. Server code runs directly in the Deno process — no main/renderer IPC split.
-
-- **Auth:** the Deno preload generates PKCE, starts a loopback listener, opens the system browser, and stores the resulting session jar under `~/.config/tangerine-desktop/`.
-- **Local API:** an embedded Elysia app mounted at `/api/elysia/*` handles enrichment, search, chat, model management, and system metrics.
-- **Local database:** PGlite (embedded Postgres) with pgvector, live queries, and Drizzle migrations.
-- **Jobs:** Conveyor with a SQLite store — one job per repo, deduplicated by GitHub id, retries with exponential backoff, survives restarts. Star lists are crawled page by page (up to 100 per page) with resume cursors, and workers pull batches of 10 so a single bad repo can't fail a whole run.
-- **Rate limits:** the list crawl and the worker both back off on GitHub 429s (exponential, capped), pause the worker for 60s, and reschedule the failed jobs instead of dropping them. Status is derived ("done" only when the crawl has settled and nothing is waiting) so the UI can't get stuck mid-run.
-- **Embeddings:** a shared EmbeddingGemma instance on ONNX Runtime, with quantisation switching, download progress, and cache inspection.
-- **Progress:** in-process pub/sub over SSE streams crawl and embed activity into the UI.
-
-The thesis behind it: **ask "that Rust crate for terminal UIs with a flexbox layout" and get the right starred repo back**, even if you starred it three years ago and forgot the name. The pipeline is fetch → embed → store → retrieve, and the design rules are:
-
-- **Stay on-device.** Stars, READMEs, and vectors never leave the machine. The only network calls are to GitHub (the source of truth) and to `apps/api` for sign-in.
-- **Local RAG, not a SaaS.** No hosted vector database, no hosted embedding API, no second model for generation. The answer is a ranked list of your own repos — obviously correct, because every result is a real star.
-- **Visible progress.** Indexing takes minutes on purpose, so the UI streams "embedding facebook/react" and "42 done, 1 failed" instead of a spinner.
-- **Retrieval only, for now.** Filters, hybrid ranking, chunked READMEs, HNSW, and optional local generation are the natural next steps.
-
-Pipeline:
-
-```
-star list ──► queue (SQLite) ──► fetch README + manifests
-                                      │
-                                      ▼
-                              EmbeddingGemma (ONNX)
-                                      │
-                                      ▼
-                              PGlite + pgvector
-                                      │
-                     semantic query ──┴──► ranked repos
-```
-
-The full story is written up as a five-part series:
-
-| #   | Article                                                                                                                                             |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | [Deno Desktop the basics](https://www.tigawanna.vip/blogs/bulding-a-local-rag-tool-with-deno-desktop-31d4)                                          |
-| 2   | [Deno desktop Better Auth integration](https://www.tigawanna.vip/blogs/deno-desktop-better-auth-intergration-32ni)                                  |
-| 3   | [Queues and workflows with Conveyor](https://www.tigawanna.vip/blogs/queues-and-workflows-with-conveyor-48kk)                                       |
-| 4   | [Live activity bus (Elysia SSE + pub/sub)](https://www.tigawanna.vip/blogs/live-activity-bus-elysia-sse-pubsub-powered-by-nodejs-event-emitter-ojk) |
-| 5   | [Setting up vector search for GitHub starred repos](https://www.tigawanna.vip/blogs/setting-up-vector-search-for-github-starred-repos-6f5)          |
-
-The same material lives in-repo as [`apps/deno-desktop/docs/local-rag/`](apps/deno-desktop/docs/local-rag/README.md).
-
----
-
 ## Shared packages
 
 | Package                   | Responsibility                                                                                                               |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `@repo/auth`              | Better Auth factories, env schema, roles, GitHub scopes, Electron/Deno protocol constants, CLI credential storage            |
+| `@repo/auth`              | Better Auth factories, env schema, roles, GitHub scopes, Electron protocol constants, CLI credential storage                 |
 | `@repo/github`            | Typed Octokit + GraphQL client, gql.tada queries, repo mutations, README/manifest **spelunk** pipeline (10 manifest parsers) |
 | `@repo/gemma-embedding`   | EmbeddingGemma wrapper: singleton instance, dtype cache, download jobs, progress, node + web entry points                    |
 | `@repo/ui`                | Shared UI primitives and the portfolio landing composition                                                                   |
@@ -302,7 +240,7 @@ The same material lives in-repo as [`apps/deno-desktop/docs/local-rag/`](apps/de
 | Toolchain     | Vite+ (`vp`) — Vite, Rolldown, Vitest, Oxlint, Oxfmt, tsdown                          |
 | Web           | TanStack Start / Router / Query, React 19, Relay, Tailwind v4, shadcn, DaisyUI tokens |
 | API           | Hono, Better Auth, Drizzle, Turso / libSQL, Zod                                       |
-| Desktop       | Deno Desktop, Elysia, PGlite + pgvector, Conveyor, ONNX Runtime, EmbeddingGemma       |
+| Desktop       | Wails v3 (Go + React), SQLite, LiteRT, EmbeddingGemma                                 |
 | Observability | evlog wide events → NDJSON                                                            |
 | Deploy        | Vercel (web + API), packaged native desktop builds                                    |
 
@@ -314,7 +252,7 @@ The same material lives in-repo as [`apps/deno-desktop/docs/local-rag/`](apps/de
 
 - Node.js 20+
 - pnpm 10
-- Deno 2.9+ (desktop only)
+- Go 1.24+ and the Wails v3 CLI (desktop only)
 - A GitHub OAuth app
 
 ### Install
@@ -328,7 +266,6 @@ pnpm install
 ```bash
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
-cp apps/deno-desktop/.env.example apps/deno-desktop/.env   # desktop only
 ```
 
 Create a GitHub OAuth app with the callback:
@@ -341,16 +278,15 @@ Then fill in `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and a `BETTER_AUTH_SECR
 
 ### Run
 
-| Command                               | What it starts                                 |
-| ------------------------------------- | ---------------------------------------------- |
-| `pnpm dev`                            | API + web + Wails desktop (skips Deno desktop) |
-| `pnpm dev:deno-desktop:all`           | API + web + Deno desktop window                |
-| `pnpm dev:web`                        | Web only (`:3064`) — API still needed for auth |
-| `pnpm --filter api dev`               | API only (`:5000`)                             |
-| `pnpm --filter deno-desktop dev`      | Native desktop window (`:3070`)                |
-| `pnpm --filter deno-desktop dev:vite` | Desktop UI in a normal browser                 |
+| Command                 | What it starts                                 |
+| ----------------------- | ---------------------------------------------- |
+| `pnpm dev`              | JS apps (API + web); skips the native shells   |
+| `pnpm dev:wails:all`    | API + web + Wails desktop                      |
+| `pnpm dev:web`          | Web only (`:3064`) — API still needed for auth |
+| `pnpm --filter api dev` | API only (`:5000`)                             |
+| `pnpm wails:dev`        | Wails desktop only (needs API + web running)   |
 
-Ports: API `5000` · Web `3064` · Desktop `3070`.
+Ports: API `5000` · Web `3064` · Wails dev server `3074`.
 
 ### Useful commands
 
@@ -358,7 +294,6 @@ Ports: API `5000` · Web `3064` · Desktop `3070`.
 pnpm check-types        # TypeScript across the monorepo
 pnpm quality            # Format + lint
 pnpm --filter api db:migrate
-pnpm --filter deno-desktop db:setup
 pnpm --filter web relay # regenerate Relay artifacts after GraphQL edits
 ```
 
@@ -390,7 +325,7 @@ Details and traps: [`docs/vercel-deploy.md`](docs/vercel-deploy.md) · [`docs/au
 
 The parts worth reading if you want the short version of what this project taught me:
 
-- **OAuth across three runtimes.** Browser cookies, a Deno session jar, and a Vercel serverless API all have different rules. Solving it meant a same-origin proxy for the web, PKCE + loopback for the desktop, and keeping every secret on one server.
+- **OAuth across three runtimes.** Browser cookies, an OS-keychain session in the desktop app, and a Vercel serverless API all have different rules. Solving it meant a same-origin proxy for the web, PKCE + loopback for the desktop, and keeping every secret on one server.
 - **Serverless body streams.** A framework helper quietly consumed the request body and made Better Auth hang for 300 seconds. Finding that required reading the Vercel runtime config, not the app code.
 - **Relay inside TanStack Router.** Preloading, stable environments, connections, and Suspense boundaries have to agree. The fix is architectural: controls stay mounted, only the data pane suspends.
 - **Local AI that behaves like a product.** Model loading, quantisation, download progress, job queues, rate limits, retries, and SSE progress all have to survive a user closing the window.
@@ -400,18 +335,15 @@ The parts worth reading if you want the short version of what this project taugh
 
 ## Documentation
 
-| Doc                                                                                                         | Contents                                                  |
-| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| [`docs/auth.md`](docs/auth.md)                                                                              | Auth architecture across web, API, Deno Desktop, Electron |
-| [`docs/auth-redirects.md`](docs/auth-redirects.md)                                                          | Copy-paste redirect/cookie cheat sheet                    |
-| [`docs/vercel-deploy.md`](docs/vercel-deploy.md)                                                            | Hono packing, Turso, proxy, OAuth traps                   |
-| [`docs/backstage-list-pattern.md`](docs/backstage-list-pattern.md)                                          | Search + pagination conventions for list screens          |
-| [`docs/takumi.md`](docs/takumi.md)                                                                          | Dynamic OG images with Takumi in TanStack Start           |
-| [`apps/deno-desktop/docs/local-rag/`](apps/deno-desktop/docs/local-rag/README.md)                           | Five-chapter local RAG walkthrough                        |
-| [Published article series](https://www.tigawanna.vip/blogs/bulding-a-local-rag-tool-with-deno-desktop-31d4) | The same five chapters as live posts on tigawanna.vip     |
-| [`apps/web/README.md`](apps/web/README.md)                                                                  | Web app specifics                                         |
-| [`apps/api/README.md`](apps/api/README.md)                                                                  | API specifics                                             |
-| [`apps/deno-desktop/README.md`](apps/deno-desktop/README.md)                                                | Desktop packaging, icons, and native shell                |
+| Doc                                                                | Contents                                                |
+| ------------------------------------------------------------------ | ------------------------------------------------------- |
+| [`docs/auth.md`](docs/auth.md)                                     | Auth architecture across web, API, desktop and Electron |
+| [`docs/auth-redirects.md`](docs/auth-redirects.md)                 | Copy-paste redirect/cookie cheat sheet                  |
+| [`docs/vercel-deploy.md`](docs/vercel-deploy.md)                   | Hono packing, Turso, proxy, OAuth traps                 |
+| [`docs/backstage-list-pattern.md`](docs/backstage-list-pattern.md) | Search + pagination conventions for list screens        |
+| [`docs/takumi.md`](docs/takumi.md)                                 | Dynamic OG images with Takumi in TanStack Start         |
+| [`apps/web/README.md`](apps/web/README.md)                         | Web app specifics                                       |
+| [`apps/api/README.md`](apps/api/README.md)                         | API specifics                                           |
 
 ---
 

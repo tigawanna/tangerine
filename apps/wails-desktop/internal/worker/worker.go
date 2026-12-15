@@ -1,5 +1,5 @@
-// Package worker is the scaffold for Tangerine's background job engine: the Go
-// counterpart of the Conveyor queue in the Deno desktop (apps/deno-desktop).
+// Package worker is the scaffold for Tangerine's background job engine: a
+// durable SQLite-backed queue.
 //
 // Jobs live in their own SQLite file (liustack/sqlite + its queue package):
 // durable on publish, retried on error or panic, dead-lettered after repeated
