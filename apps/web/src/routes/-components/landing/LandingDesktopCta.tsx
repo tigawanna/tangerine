@@ -1,7 +1,7 @@
+import { AppConfig } from "@/utils/system";
 import { Check, Copy, Download, Monitor } from "lucide-react";
 import { useState } from "react";
 
-const RELEASES_URL = "https://github.com/tigawanna/tangerine/releases/latest";
 const SCRIPTS_URL = "https://raw.githubusercontent.com/tigawanna/tangerine/main/scripts";
 
 const platforms = [
@@ -94,7 +94,7 @@ export function LandingDesktopCta() {
             </button>
           </div>
           <a
-            href={RELEASES_URL}
+            href={AppConfig.links.releases}
             target="_blank"
             rel="noreferrer"
             className="text-landing-fg-muted hover:text-landing-amber inline-flex items-center gap-2 text-sm"

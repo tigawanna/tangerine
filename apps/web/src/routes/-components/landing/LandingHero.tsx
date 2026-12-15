@@ -1,6 +1,6 @@
 import { AppConfig } from "@/utils/system";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Download } from "lucide-react";
 import { LandingMockProfilePreview } from "./mock/LandingMockPreviews";
 
 export function LandingHero() {
@@ -17,7 +17,7 @@ export function LandingHero() {
           Browse your GitHub repos and stars without the full-page reload tax.
         </p>
 
-        <div className="landing-hero-enter landing-hero-enter-delay-2 mt-8">
+        <div className="landing-hero-enter landing-hero-enter-delay-2 mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link
             to="/auth"
             search={{ returnTo: "/viewer" }}
@@ -27,6 +27,16 @@ export function LandingHero() {
             Get started
             <ArrowRight className="size-4" aria-hidden />
           </Link>
+          <a
+            href={AppConfig.links.releases}
+            target="_blank"
+            rel="noreferrer"
+            className="landing-cta-secondary"
+            data-test="landing-hero-download-desktop"
+          >
+            <Download className="size-4" aria-hidden />
+            Download desktop app
+          </a>
         </div>
       </div>
 

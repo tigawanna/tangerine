@@ -22,6 +22,8 @@ const links = {
   email: "denniskinuthiawaweru@gmail.com",
   emailTo: "mailto:denniskinuthiawaweru@gmail.com",
   website: clientEnv.VITE_APP_URL,
+  /** Desktop app installers, published by the desktop release workflow. */
+  releases: "https://github.com/tigawanna/tangerine/releases/latest",
 } as const;
 
 /**
