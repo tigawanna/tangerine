@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 	"log"
 	"log/slog"
 	"os"
@@ -80,9 +81,20 @@ func main() {
 			sequenceLength = parsed
 		}
 	}
+	// Models go in the machine-wide shared folder, so an app that downloaded
+	// one (CraVfted, say) saves the others the download. Models from the old
+	// per-app folder move in on first start.
+	modelsDir, modelsDirErr := embeddings.SharedModelsDir()
+	if modelsDirErr != nil {
+		modelsDir = filepath.Join(xdg.CacheHome, "litert-models")
+	}
+	embeddings.AdoptModels(modelsDir, []string{filepath.Join(xdg.CacheHome, "Tangerine", "embeddings")}, func(format string, args ...any) {
+		logger.Info(fmt.Sprintf(format, args...))
+	})
 	embeddingModels := embeddings.NewEmbeddingModelManager(embeddings.EmbeddingModelManagerOptions{
 		Catalog:         catalog,
-		ModelsDir:       filepath.Join(xdg.CacheHome, "Tangerine", "embeddings"),
+		ModelsDir:       modelsDir,
+		AppName:         "Tangerine",
 		PreferencesPath: filepath.Join(xdg.ConfigHome, "Tangerine", "embeddings.json"),
 		SequenceLength:  sequenceLength,
 		OnProgress:      onEmbeddingProgress,

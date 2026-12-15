@@ -1,6 +1,11 @@
 package embeddings
 
-import "context"
+import (
+	"context"
+	"os"
+
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/reveal"
+)
 
 // EmbeddingRuntime is one usable local embedding backend: LiteRTRuntime runs
 // a single .tflite model, EmbeddingGemmaModel runs a .litertlm bundle. The
@@ -74,4 +79,24 @@ func (s *LiteRTService) SelectModel(id string) error {
 // ActiveModel is the id of the model in use.
 func (s *LiteRTService) ActiveModel() string {
 	return s.models.ActiveModel()
+}
+
+// DeleteModel removes a downloaded model from the shared models folder, for
+// every app that uses it (the settings page warns first, from SharedWith).
+func (s *LiteRTService) DeleteModel(id string) error {
+	return s.models.DeleteModel(id)
+}
+
+// RevealModel opens the system file manager on a model: the bundle selected
+// when it is downloaded, otherwise the shared models folder.
+func (s *LiteRTService) RevealModel(id string) error {
+	if err := os.MkdirAll(s.models.ModelsDir(), 0o755); err != nil {
+		return err
+	}
+	return reveal.Path(s.models.revealPath(id))
+}
+
+// ModelsFolder is the shared models folder, shown on the settings page.
+func (s *LiteRTService) ModelsFolder() string {
+	return s.models.ModelsDir()
 }

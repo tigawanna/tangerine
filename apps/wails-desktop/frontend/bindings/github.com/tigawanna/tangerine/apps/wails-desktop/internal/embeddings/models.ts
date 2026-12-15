@@ -10,8 +10,24 @@ export interface EmbeddingModelStatus {
     "description": string;
     "approxBytes": number;
     "downloaded": boolean;
+
+    /**
+     * OnDiskBytes counts the bundle and the models extracted from it.
+     */
     "onDiskBytes": number;
+
+    /**
+     * Removable is false for a model the app did not download (a local path
+     * from TANGERINE_EMBEDDING_MODEL): Delete never touches the user's files.
+     */
+    "removable": boolean;
     "active": boolean;
+
+    /**
+     * SharedWith names other apps that have this model active (from the
+     * shared folder's apps/ registry), so deleting it can warn first.
+     */
+    "sharedWith": string[] | null;
 }
 
 /**

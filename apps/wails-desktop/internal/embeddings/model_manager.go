@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest"
 )
@@ -57,16 +58,27 @@ type EmbeddingModelStatus struct {
 	Description string `json:"description"`
 	ApproxBytes int64  `json:"approxBytes"`
 	Downloaded  bool   `json:"downloaded"`
-	OnDiskBytes int64  `json:"onDiskBytes"`
-	Active      bool   `json:"active"`
+	// OnDiskBytes counts the bundle and the models extracted from it.
+	OnDiskBytes int64 `json:"onDiskBytes"`
+	// Removable is false for a model the app did not download (a local path
+	// from TANGERINE_EMBEDDING_MODEL): Delete never touches the user's files.
+	Removable bool `json:"removable"`
+	Active    bool `json:"active"`
+	// SharedWith names other apps that have this model active (from the
+	// shared folder's apps/ registry), so deleting it can warn first.
+	SharedWith []string `json:"sharedWith"`
 }
 
 // EmbeddingModelManagerOptions configures the manager.
 type EmbeddingModelManagerOptions struct {
 	// Catalog is the selectable set. Empty uses DefaultEmbeddingModelCatalog.
 	Catalog []EmbeddingModelDescriptor
-	// ModelsDir caches downloaded bundles and extracted .tflite files.
+	// ModelsDir caches downloaded bundles and extracted .tflite files. Apps
+	// pass SharedModelsDir(), so every app on the machine shares one copy.
 	ModelsDir string
+	// AppName is how this app signs its entry in ModelsDir/apps, which lets
+	// other apps warn that a shared model is in use before deleting it.
+	AppName string
 	// PreferencesPath persists the active model (JSON). Empty does not persist.
 	PreferencesPath string
 	// SequenceLength is forwarded to EmbeddingGemmaModel.
@@ -109,6 +121,12 @@ func NewEmbeddingModelManager(opts EmbeddingModelManagerOptions) *EmbeddingModel
 	manager.activeID = manager.loadActiveID()
 	if manager.activeID == "" && len(opts.Catalog) > 0 {
 		manager.activeID = opts.Catalog[0].ID
+	}
+	if opts.ModelsDir != "" {
+		// Leftovers of downloads a crash or a killed app cut short. Only
+		// old ones: a young .part may be another app's download in flight.
+		sweepPartFiles(opts.ModelsDir, 24*time.Hour)
+		_ = recordModelUse(opts.ModelsDir, opts.AppName, manager.activeID)
 	}
 	if descriptor, ok := manager.descriptor(manager.activeID); ok && manager.downloaded(descriptor) {
 		if runtime, err := manager.newRuntime(descriptor); err == nil {
@@ -175,20 +193,24 @@ func CustomEmbeddingModelDescriptor(source string) EmbeddingModelDescriptor {
 
 // Models lists the catalog with download and active state.
 func (m *EmbeddingModelManager) Models() ([]EmbeddingModelStatus, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	// Only the active id is read under mu; the disk checks below run
+	// without it, so a slow disk never stalls an embed waiting on mu.
+	active := m.ActiveModel()
 	models := make([]EmbeddingModelStatus, 0, len(m.opts.Catalog))
 	for _, descriptor := range m.opts.Catalog {
+		remote, _ := describeModelSource(descriptor.Source)
 		status := EmbeddingModelStatus{
 			ID:          descriptor.ID,
 			Name:        descriptor.Name,
 			Description: descriptor.Description,
 			ApproxBytes: descriptor.ApproxBytes,
-			Active:      descriptor.ID == m.activeID,
+			Removable:   remote,
+			Active:      descriptor.ID == active,
+			SharedWith:  otherModelUsers(m.opts.ModelsDir, m.opts.AppName, descriptor.ID),
 		}
 		if info, err := os.Stat(m.localPath(descriptor)); err == nil && info.Size() > 0 {
 			status.Downloaded = true
-			status.OnDiskBytes = info.Size()
+			status.OnDiskBytes = info.Size() + dirSize(m.extractDir(descriptor))
 		}
 		models = append(models, status)
 	}
@@ -252,6 +274,7 @@ func (m *EmbeddingModelManager) SelectModel(ctx context.Context, id string) erro
 	if previous != nil {
 		_ = previous.Close()
 	}
+	_ = recordModelUse(m.opts.ModelsDir, m.opts.AppName, id)
 	return m.saveActiveID(id)
 }
 
@@ -274,9 +297,7 @@ func (m *EmbeddingModelManager) Prepare(ctx context.Context) error {
 // returns repoingest.ErrEmbedderNotReady, which ingest turns into "skip this
 // repo", not a failed job.
 func (m *EmbeddingModelManager) Embed(ctx context.Context, text string) ([]float32, error) {
-	m.mu.Lock()
-	runtime := m.runtime
-	m.mu.Unlock()
+	runtime := m.activeRuntime()
 	if runtime == nil {
 		return nil, repoingest.ErrEmbedderNotReady
 	}
@@ -288,9 +309,7 @@ func (m *EmbeddingModelManager) Embed(ctx context.Context, text string) ([]float
 // EmbedQuery delegates a search query to the active runtime, same as Embed:
 // the runtime knows whether its model wants a query-side prompt.
 func (m *EmbeddingModelManager) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
-	m.mu.Lock()
-	runtime := m.runtime
-	m.mu.Unlock()
+	runtime := m.activeRuntime()
 	if runtime == nil {
 		return nil, repoingest.ErrEmbedderNotReady
 	}
@@ -344,6 +363,28 @@ func (m *EmbeddingModelManager) emit(p Progress) {
 	if m.opts.OnProgress != nil {
 		m.opts.OnProgress(p)
 	}
+}
+
+// activeRuntime returns the active model's runtime, creating it when the
+// file has appeared since: another app sharing ModelsDir may have downloaded
+// it while this one was running. nil means "not downloaded yet".
+//
+// It holds mu only for a stat and a struct allocation (newRuntime loads
+// nothing; engines open on the first Prepare or Embed), so it stays brief.
+func (m *EmbeddingModelManager) activeRuntime() EmbeddingRuntime {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.runtime != nil {
+		return m.runtime
+	}
+	descriptor, ok := m.descriptor(m.activeID)
+	if !ok || !m.downloaded(descriptor) {
+		return nil
+	}
+	if runtime, err := m.newRuntime(descriptor); err == nil {
+		m.runtime = runtime
+	}
+	return m.runtime
 }
 
 // ensureActiveRuntime downloads the active model if needed and creates its

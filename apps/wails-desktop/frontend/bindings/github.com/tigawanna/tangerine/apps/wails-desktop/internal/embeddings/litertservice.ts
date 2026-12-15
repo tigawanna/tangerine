@@ -25,6 +25,14 @@ export function ActiveModel(): $CancellablePromise<string> {
 }
 
 /**
+ * DeleteModel removes a downloaded model from the shared models folder, for
+ * every app that uses it (the settings page warns first, from SharedWith).
+ */
+export function DeleteModel(id: string): $CancellablePromise<void> {
+    return $Call.ByID(4187615419, id);
+}
+
+/**
  * DownloadModel fetches one catalog model into the local cache. Progress
  * arrives through ProgressEvent; the call returns when the file is complete.
  */
@@ -54,12 +62,27 @@ export function Models(): $CancellablePromise<$models.EmbeddingModelStatus[] | n
 }
 
 /**
+ * ModelsFolder is the shared models folder, shown on the settings page.
+ */
+export function ModelsFolder(): $CancellablePromise<string> {
+    return $Call.ByID(2354355747);
+}
+
+/**
  * Prepare downloads the active model when needed and stages its runtime. It
  * is idempotent and safe to call again; progress arrives through
  * ProgressEvent. The UI calls it when the user enables local AI.
  */
 export function Prepare(): $CancellablePromise<void> {
     return $Call.ByID(1159953640);
+}
+
+/**
+ * RevealModel opens the system file manager on a model: the bundle selected
+ * when it is downloaded, otherwise the shared models folder.
+ */
+export function RevealModel(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2634052417, id);
 }
 
 /**
