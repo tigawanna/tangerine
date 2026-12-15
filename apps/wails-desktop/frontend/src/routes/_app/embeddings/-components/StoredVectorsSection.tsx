@@ -74,53 +74,11 @@ export function StoredVectorsSection({
 
   return (
     <section className="flex flex-col gap-3" data-test="embeddings-vectors">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-medium text-lg">Stored vectors</h2>
-          <p className="text-sm text-base-content/60">
-            What the embedding models have written to the local database.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={model === "" ? "all" : model} onValueChange={changeModel}>
-            <SelectTrigger className="w-64" data-test="embeddings-filter-model">
-              <SelectValue placeholder="All models" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All models</SelectItem>
-              {summaries.map((summary) => (
-                <SelectItem key={summary.model} value={summary.model}>
-                  {summary.model} ({summary.rows})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <label className="flex items-center gap-2 text-sm text-base-content/60">
-            <Switch
-              checked={includeVectors}
-              onCheckedChange={(checked) => {
-                setIncludeVectors(checked);
-                setPage(0);
-              }}
-              aria-label="Include embedding vectors"
-              data-test="embeddings-include-vectors"
-            />
-            Include vectors
-          </label>
-          {filtered ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={purge.isPending}
-              onClick={purgeModel}
-              data-test="embeddings-purge-model"
-            >
-              <Trash2 className="size-4" aria-hidden />
-              Purge {filtered.model}
-            </Button>
-          ) : null}
-        </div>
+      <div className="mb-3">
+        <h2 className="font-medium text-lg">Stored vectors</h2>
+        <p className="text-sm text-base-content/60">
+          What the embedding models have written to the local database.
+        </p>
       </div>
 
       <EmbeddingsSearchSection
@@ -128,6 +86,48 @@ export function StoredVectorsSection({
         filter={filter}
         onQueryChange={onQueryChange}
         onFilterChange={onFilterChange}
+        filters={
+          <>
+            <Select value={model === "" ? "all" : model} onValueChange={changeModel}>
+              <SelectTrigger className="w-64" data-test="embeddings-filter-model">
+                <SelectValue placeholder="All models" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All models</SelectItem>
+                {summaries.map((summary) => (
+                  <SelectItem key={summary.model} value={summary.model}>
+                    {summary.model} ({summary.rows})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <label className="flex items-center gap-2 text-sm text-base-content/60">
+              <Switch
+                checked={includeVectors}
+                onCheckedChange={(checked) => {
+                  setIncludeVectors(checked);
+                  setPage(0);
+                }}
+                aria-label="Include embedding vectors"
+                data-test="embeddings-include-vectors"
+              />
+              Include vectors
+            </label>
+            {filtered ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={purge.isPending}
+                onClick={purgeModel}
+                data-test="embeddings-purge-model"
+              >
+                <Trash2 className="size-4" aria-hidden />
+                Purge {filtered.model}
+              </Button>
+            ) : null}
+          </>
+        }
       />
 
       <div className="overflow-x-auto rounded-lg border border-base-content/10">

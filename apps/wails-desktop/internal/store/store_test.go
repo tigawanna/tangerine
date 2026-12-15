@@ -473,6 +473,28 @@ func TestSetRepoStarredAndDeleteRepo(t *testing.T) {
 		t.Fatalf("starred = %+v, %v; want o/a", starred, err)
 	}
 
+	// An edit mirrors description/homepage/topics, and the detail page sees
+	// the owner link it needs for its options dialog.
+	if err := db.UpdateRepoMeta(ctx, "o/a", "new description", "https://a.dev", []string{"go", "sqlite"}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := db.RepoDetail(ctx, viewer, "o/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Description == nil || *detail.Description != "new description" ||
+		detail.Homepage == nil || *detail.Homepage != "https://a.dev" ||
+		len(detail.Topics) != 2 || !detail.ViewerOwns {
+		t.Fatalf("detail = %+v; want the edited fields and ViewerOwns", detail)
+	}
+
+	if err := db.UpdateRepoPrivate(ctx, "o/a", true); err != nil {
+		t.Fatal(err)
+	}
+	if detail, err = db.RepoDetail(ctx, viewer, "o/a"); err != nil || !detail.Private {
+		t.Fatalf("detail after making private = %+v, %v; want Private", detail, err)
+	}
+
 	if err := db.SetRepoStarred(ctx, viewer, "o/a", false); err != nil {
 		t.Fatal(err)
 	}

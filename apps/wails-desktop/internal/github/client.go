@@ -18,6 +18,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -169,12 +170,13 @@ func (c *Client) BlockedUntil() (time.Time, string) {
 }
 
 // request is one GitHub call. method defaults to GET; the mutating repo
-// actions (star, delete) set PUT or DELETE.
+// actions (star, edit, delete) set PUT, PATCH or DELETE.
 type request struct {
 	method string
 	path   string // with query
 	accept string
 	etag   string // If-None-Match
+	body   []byte // JSON body for mutating calls
 }
 
 // response is a 2xx or 304 answer, body read.
@@ -259,9 +261,16 @@ func (c *Client) send(ctx context.Context, req request, token string) (*response
 	if method == "" {
 		method = http.MethodGet
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, method, c.base+req.path, nil)
+	var payload io.Reader
+	if req.body != nil {
+		payload = bytes.NewReader(req.body)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, method, c.base+req.path, payload)
 	if err != nil {
 		return nil, err
+	}
+	if req.body != nil {
+		httpReq.Header.Set("Content-Type", "application/json")
 	}
 	accept := req.accept
 	if accept == "" {

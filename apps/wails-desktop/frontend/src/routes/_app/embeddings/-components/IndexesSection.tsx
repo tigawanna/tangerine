@@ -1,6 +1,14 @@
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { useEmbeddingUsage } from "@/data-access-layer/embeddings/vectors";
-import { useIngestStatus } from "@/data-access-layer/github/repos";
+import { useEmbedMissing, useEmbeddingUsage } from "@/data-access-layer/embeddings/vectors";
+import { useIngestStatus, useStartIngest } from "@/data-access-layer/github/repos";
+import {
+  queueActivityQueryOptions,
+  useResumeQueue,
+  useStopAllJobs,
+} from "@/data-access-layer/worker/queue";
+import { useQuery } from "@tanstack/react-query";
+import { Play, RotateCcw } from "lucide-react";
 import { QueueControls } from "../../-components/shell/status-bar/QueueControls";
 
 /**
@@ -12,8 +20,20 @@ import { QueueControls } from "../../-components/shell/status-bar/QueueControls"
 export function IndexesSection() {
   const { data: status } = useIngestStatus();
   const usage = useEmbeddingUsage();
+  const { data: stats } = useQuery(queueActivityQueryOptions);
+  const startIngest = useStartIngest();
+  const embedMissing = useEmbedMissing();
+  const resumeQueue = useResumeQueue();
+  const stopAll = useStopAllJobs();
   const counts = status?.counts;
   const repos = counts?.repos ?? 0;
+  const paused = (stats?.pausedUntil ?? 0) > Date.now();
+  // An unfinished crawl resumes from its last page; a finished one would start
+  // over, so Resume only re-crawls when Go still has a run open.
+  const crawlOpen = (status?.runs ?? []).some((run) => run.finishedAt == null);
+  const resuming = resumeQueue.isPending || startIngest.isPending || embedMissing.isPending;
+  const restarting = stopAll.isPending || resuming;
+  const actionError = resumeQueue.error ?? startIngest.error ?? embedMissing.error ?? stopAll.error;
   const stages = [
     {
       label: "Repositories fetched",
@@ -28,6 +48,26 @@ export function IndexesSection() {
     },
   ];
 
+  /** Ends a pause, resumes an open crawl and queues every repo still missing
+      a vector. Go dedups the jobs, so a repeated click does not pile them up. */
+  async function resumeIndexing() {
+    await resumeQueue.mutateAsync();
+    if (crawlOpen) await startIngest.mutateAsync();
+    await embedMissing.mutateAsync();
+  }
+
+  /** Drops what is queued (e.g. a job stuck on a bad payload), then resumes. */
+  async function restartIndexing() {
+    await stopAll.mutateAsync();
+    await resumeIndexing();
+  }
+
+  /** The mutation keeps its error for the message below; this only stops an
+      unhandled rejection when a Go call fails. */
+  function run(action: () => Promise<void>) {
+    void action().catch(() => {});
+  }
+
   return (
     <section className="flex flex-col gap-5" data-test="embeddings-indexes">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -35,8 +75,44 @@ export function IndexesSection() {
           <span className="text-base-content tabular-nums">{counts?.embedded ?? 0}</span> of{" "}
           <span className="tabular-nums">{repos}</span> repositories are searchable by meaning.
         </p>
-        <QueueControls />
+        <div className="flex flex-wrap items-center gap-1">
+          <QueueControls />
+          {/* While paused, QueueControls already offers Resume. */}
+          {paused ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={resuming}
+              onClick={() => run(resumeIndexing)}
+              title="Continue the crawl and embed every repository still missing a vector"
+              data-test="embeddings-resume-indexing"
+            >
+              <Play className="size-3.5" aria-hidden />
+              Resume
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={restarting}
+            onClick={() => run(restartIndexing)}
+            title="Stop running jobs and queue indexing again from where it stopped"
+            data-test="embeddings-restart-indexing"
+          >
+            <RotateCcw
+              className={restarting ? "size-3.5 motion-safe:animate-spin" : "size-3.5"}
+              aria-hidden
+            />
+            Restart
+          </Button>
+        </div>
       </div>
+
+      {actionError ? (
+        <p className="text-sm text-warning">Could not resume indexing: {String(actionError)}</p>
+      ) : null}
 
       <table className="w-full text-sm" data-test="embeddings-index-stages">
         <thead className="text-xs text-base-content/50">

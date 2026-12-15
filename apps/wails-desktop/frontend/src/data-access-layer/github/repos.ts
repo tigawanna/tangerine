@@ -112,6 +112,112 @@ export function useDeleteRepo() {
   });
 }
 
+/** One action the bulk toolbar can apply to a whole selection. */
+export type BulkRepoAction = "unstar" | "make-private" | "make-public" | "delete";
+
+/** Per-repo outcome of a bulk run: partial success is normal (rate limits, scope). */
+export type BulkRepoActionResult = {
+  succeeded: string[];
+  failed: { fullName: string; message: string }[];
+  /** The token lacks delete_repo, so the run stopped early instead of failing every item. */
+  needsDeleteRepoScope: boolean;
+};
+
+/**
+ * Apply one action to many repos, one at a time.
+ *
+ * Sequential on purpose: the Go GitHub client already serializes requests and
+ * waits out rate limits, so firing them in parallel buys nothing and would make
+ * progress impossible to report. Each item's error is collected instead of
+ * aborting the run (except a missing delete_repo scope, which would fail every
+ * remaining delete), and the lists refresh once at the end.
+ */
+export function useBulkRepoMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      action,
+      fullNames,
+      onProgress,
+    }: {
+      action: BulkRepoAction;
+      fullNames: readonly string[];
+      onProgress?: (completed: number, total: number) => void;
+    }): Promise<BulkRepoActionResult> => {
+      const result: BulkRepoActionResult = {
+        succeeded: [],
+        failed: [],
+        needsDeleteRepoScope: false,
+      };
+      let completed = 0;
+      for (const fullName of fullNames) {
+        try {
+          if (action === "delete") {
+            const deleted = await RepoIngestService.DeleteRepo(fullName);
+            if (deleted.needsDeleteRepoScope) {
+              result.needsDeleteRepoScope = true;
+              break;
+            }
+            if (!deleted.deleted) {
+              result.failed.push({ fullName, message: "GitHub refused to delete it" });
+            } else {
+              result.succeeded.push(fullName);
+            }
+          } else if (action === "unstar") {
+            await RepoIngestService.SetStarred(fullName, false);
+            result.succeeded.push(fullName);
+          } else {
+            await RepoIngestService.SetRepoPrivate(fullName, action === "make-private");
+            result.succeeded.push(fullName);
+          }
+        } catch (error) {
+          result.failed.push({ fullName, message: String(error) });
+        }
+        completed += 1;
+        onProgress?.(completed, fullNames.length);
+      }
+      return result;
+    },
+    // Refresh even on a partial run: some rows did change.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
+  });
+}
+
+/**
+ * Edit a repo's description, homepage and topics on GitHub; Go mirrors them
+ * into the local store, so invalidating brings the detail page and cards back.
+ */
+export function useUpdateRepo() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      fullName,
+      description,
+      homepage,
+      topics,
+    }: {
+      fullName: string;
+      description: string;
+      homepage: string;
+      topics: string[];
+    }) => RepoIngestService.UpdateRepo(fullName, description, homepage, topics),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
+  });
+}
+
+/**
+ * Flip a repo between public and private on GitHub; Go mirrors the new
+ * visibility into the local store.
+ */
+export function useSetRepoPrivate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ fullName, private: isPrivate }: { fullName: string; private: boolean }) =>
+      RepoIngestService.SetRepoPrivate(fullName, isPrivate),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["repos"] }),
+  });
+}
+
 /** Current ingest state, for progress and rate-limit messaging. */
 export function useIngestStatus() {
   return useQuery(ingestStatusQueryOptions);

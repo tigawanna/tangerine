@@ -138,10 +138,20 @@ SELECT
 	r.license, r.default_branch, r.created_at, r.updated_at, r.pushed_at,
 	r.readme,
 	(SELECT l.starred_at FROM repo_links l
-		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star') AS starred_at
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star') AS starred_at,
+	EXISTS (SELECT 1 FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'owner') AS viewer_owns
 FROM repos r
 WHERE r.full_name = sqlc.arg(full_name)
 	AND EXISTS (SELECT 1 FROM repo_links l WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer));
+
+-- name: UpdateRepoMeta :exec
+-- Mirrors a description/homepage/topics edit made on GitHub.
+UPDATE repos SET description = ?, homepage = ?, topics = ? WHERE full_name = ?;
+
+-- name: UpdateRepoPrivate :exec
+-- Mirrors a visibility change made on GitHub.
+UPDATE repos SET private = ? WHERE full_name = ?;
 
 -- name: RepoIDByFullName :one
 SELECT id FROM repos WHERE full_name = ?;

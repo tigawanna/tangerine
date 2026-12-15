@@ -231,6 +231,8 @@ type RepoDetail struct {
 	PushedAt      *string  `json:"pushedAt"`
 	StarredAt     *string  `json:"starredAt"`
 	HasReadme     bool     `json:"hasReadme"`
+	// ViewerOwns drives the options dialog's edit/delete actions.
+	ViewerOwns bool `json:"viewerOwns"`
 	// Readme is the full markdown text, nil when GitHub had none.
 	Readme *string `json:"readme"`
 }
@@ -257,6 +259,7 @@ func (s *Store) RepoDetail(ctx context.Context, viewer string, fullName string) 
 		DefaultBranch: row.DefaultBranch,
 		CreatedAt:     row.CreatedAt,
 		UpdatedAt:     row.UpdatedAt,
+		ViewerOwns:    row.ViewerOwns,
 	}
 	_ = json.Unmarshal([]byte(row.Topics), &detail.Topics)
 	if detail.Topics == nil {
@@ -336,4 +339,34 @@ func (s *Store) DeleteRepo(ctx context.Context, fullName string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// UpdateRepoMeta mirrors a description/homepage/topics edit made on GitHub.
+// Empty strings become NULL (GitHub cleared the field).
+func (s *Store) UpdateRepoMeta(ctx context.Context, fullName, description, homepage string, topics []string) error {
+	encoded, err := json.Marshal(nonNil(topics))
+	if err != nil {
+		return err
+	}
+	var descriptionValue, homepageValue sql.NullString
+	if description != "" {
+		descriptionValue = nullString(description)
+	}
+	if homepage != "" {
+		homepageValue = nullString(homepage)
+	}
+	return s.q.UpdateRepoMeta(ctx, storegen.UpdateRepoMetaParams{
+		Description: descriptionValue,
+		Homepage:    homepageValue,
+		Topics:      string(encoded),
+		FullName:    fullName,
+	})
+}
+
+// UpdateRepoPrivate mirrors a visibility change made on GitHub.
+func (s *Store) UpdateRepoPrivate(ctx context.Context, fullName string, private bool) error {
+	return s.q.UpdateRepoPrivate(ctx, storegen.UpdateRepoPrivateParams{
+		Private:  int64(boolInt(private)),
+		FullName: fullName,
+	})
 }

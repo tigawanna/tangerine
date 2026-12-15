@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -258,5 +259,56 @@ func TestRepoActionsUseMethodAndPath(t *testing.T) {
 	}
 	if NeedsScope(errors.New("plain"), "delete_repo") {
 		t.Fatal("a non-StatusError must not report a missing scope")
+	}
+}
+
+func TestUpdateRepoPatchesJSON(t *testing.T) {
+	var method, path, contentType string
+	var body map[string]any
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		method, path, contentType = r.Method, r.URL.Path, r.Header.Get("Content-Type")
+		body = nil // decode into a fresh map: Decode merges into a non-nil one
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `{}`)
+	})
+	ctx := context.Background()
+	err := c.UpdateRepo(ctx, "o/a", RepoUpdate{
+		Description: "new description",
+		Homepage:    "https://example.com",
+		Topics:      []string{"go", "sqlite"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPatch || path != "/repos/o/a" || contentType != "application/json" {
+		t.Fatalf("request = %s %s %s, want PATCH /repos/o/a application/json", method, path, contentType)
+	}
+	if body["description"] != "new description" || body["homepage"] != "https://example.com" {
+		t.Fatalf("body = %v", body)
+	}
+	if topics, ok := body["topics"].([]any); !ok || len(topics) != 2 || topics[0] != "go" {
+		t.Fatalf("topics = %v, want [go sqlite]", body["topics"])
+	}
+
+	// Clearing topics must send [] (not null): GitHub rejects null.
+	if err := c.UpdateRepo(ctx, "o/a", RepoUpdate{}); err != nil {
+		t.Fatal(err)
+	}
+	if topics, ok := body["topics"].([]any); !ok || len(topics) != 0 {
+		t.Fatalf("cleared topics = %v, want []", body["topics"])
+	}
+
+	// A visibility change carries only private, or it would clear the rest.
+	if err := c.SetRepoPrivate(ctx, "o/a", true); err != nil {
+		t.Fatal(err)
+	}
+	if body["private"] != true {
+		t.Fatalf("private = %v, want true", body["private"])
+	}
+	if _, ok := body["description"]; ok {
+		t.Fatalf("visibility patch = %v, want only private", body)
 	}
 }

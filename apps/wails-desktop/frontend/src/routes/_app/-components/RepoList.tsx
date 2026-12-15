@@ -11,6 +11,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { RepoIngestActions } from "./RepoIngestActions";
 import { RepoIngestBanner } from "./RepoIngestBanner";
 import { RepoListBody } from "./RepoListBody";
+import { RepoSelectToggle } from "./RepoSelectToggle";
+import { useRepoSelection } from "./repo-selection";
 import { RepoSearch } from "./search/RepoSearch";
 import { repoDetailTarget } from "./search/repo-detail-target";
 import { useRepoListPage } from "./use-repo-list-page";
@@ -26,6 +28,7 @@ export function RepoList() {
   const [page, setPage] = useRepoListPage(total);
   const navigate = useNavigate();
   const repos = useQuery(repoListQueryOptions("owner", page * RepoPageSize));
+  const selection = useRepoSelection();
 
   const ingest = useStartIngest();
   const refresh = useRefreshLatest();
@@ -47,20 +50,23 @@ export function RepoList() {
         />
       </header>
 
-      <RepoIngestBanner
-        status={status.data}
-        error={status.error ? String(status.error) : null}
-        ingestError={
-          refresh.error ? String(refresh.error) : ingest.error ? String(ingest.error) : null
-        }
-      />
-
       <RepoSearch
         relation="owner"
         placeholder="Search your repositories by meaning…"
         onSelect={(hit) => void navigate(repoDetailTarget(hit.repo))}
+        header={
+          <RepoIngestBanner
+            status={status.data}
+            error={status.error ? String(status.error) : null}
+            ingestError={
+              refresh.error ? String(refresh.error) : ingest.error ? String(ingest.error) : null
+            }
+          />
+        }
+        actions={<RepoSelectToggle selection={selection} />}
       >
         <RepoListBody
+          selection={selection}
           repos={repos.data ?? []}
           isPending={repos.isPending}
           error={repos.error ? String(repos.error) : null}

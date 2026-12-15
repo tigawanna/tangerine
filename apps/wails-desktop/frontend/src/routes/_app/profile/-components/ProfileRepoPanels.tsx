@@ -15,6 +15,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Browser } from "@wailsio/runtime";
 import { useState } from "react";
 import { RepoListBody } from "@/routes/_app/-components/RepoListBody";
+import { RepoSelectToggle } from "@/routes/_app/-components/RepoSelectToggle";
+import { useRepoSelection } from "@/routes/_app/-components/repo-selection";
 import { useRepoListPage } from "@/routes/_app/-components/use-repo-list-page";
 
 /**
@@ -27,10 +29,15 @@ export function ProfileRepoPanel({ relation }: { relation: RepoRelation }) {
     relation === "owner" ? (status.data?.counts.owned ?? 0) : (status.data?.counts.starred ?? 0);
   const [page, setPage] = useRepoListPage(total);
   const repos = useQuery(repoListQueryOptions(relation, page * RepoPageSize));
+  const selection = useRepoSelection();
 
   return (
     <div className="flex flex-col gap-4" data-test={`profile-repos-${relation}`}>
+      <div className="flex justify-end">
+        <RepoSelectToggle selection={selection} />
+      </div>
       <RepoListBody
+        selection={selection}
         repos={repos.data ?? []}
         isPending={repos.isPending}
         error={repos.error ? String(repos.error) : null}

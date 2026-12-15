@@ -230,3 +230,43 @@ func (c *Client) DeleteRepo(ctx context.Context, fullName string) error {
 	})
 	return err
 }
+
+// RepoUpdate is the editable repository metadata (PATCH /repos/{owner}/{repo}).
+type RepoUpdate struct {
+	Description string   `json:"description"`
+	Homepage    string   `json:"homepage"`
+	Topics      []string `json:"topics"`
+}
+
+// UpdateRepo changes fullName's description, homepage and topics. The viewer
+// needs push access (their own repos). Topics are sent whole, so an empty slice
+// clears them.
+func (c *Client) UpdateRepo(ctx context.Context, fullName string, update RepoUpdate) error {
+	if update.Topics == nil {
+		update.Topics = []string{}
+	}
+	return c.patchRepo(ctx, fullName, update)
+}
+
+// SetRepoPrivate flips fullName's visibility. Needs admin rights on the repo.
+func (c *Client) SetRepoPrivate(ctx context.Context, fullName string, private bool) error {
+	// Only the changed field: a PATCH carrying empty description/topics would
+	// clear those instead.
+	return c.patchRepo(ctx, fullName, struct {
+		Private bool `json:"private"`
+	}{Private: private})
+}
+
+// patchRepo sends a JSON payload to PATCH /repos/{owner}/{repo}.
+func (c *Client) patchRepo(ctx context.Context, fullName string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, request{
+		method: http.MethodPatch,
+		path:   "/repos/" + escapeFullName(fullName),
+		body:   body,
+	})
+	return err
+}

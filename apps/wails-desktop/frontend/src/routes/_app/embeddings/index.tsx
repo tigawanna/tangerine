@@ -93,7 +93,7 @@ function EmbeddingsPage() {
         onValueChange={(value) => {
           if (isEmbeddingsTab(value)) updateSearch({ tab: value });
         }}
-        className="gap-4"
+        className="gap-6"
         data-test="embeddings-tabs"
       >
         <TabsList className="w-full justify-start overflow-x-auto sm:w-fit">

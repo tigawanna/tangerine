@@ -3,14 +3,16 @@ import { Button } from "@/components/ui/button";
 import type { ListedRepo } from "@/data-access-layer/github/repos";
 import { cn } from "@/lib/utils";
 import { Browser } from "@wailsio/runtime";
-import { ArrowUpRight, BookMarked, ExternalLink, GitFork, Star } from "lucide-react";
-import { formatRepoCount, formatRepoDate } from "./repo-format";
+import { ArrowUpRight, ExternalLink, GitFork, Star } from "lucide-react";
+import { formatRepoCount } from "./repo-format";
 
 /**
  * One repo as a compact row, used by search results and the related list: the
  * row opens the in-app detail page, and GitHub and Details are explicit icon
- * buttons next to it. The full-card grid lives in RepoCard. Wrap it in a list
- * item (`<li>`) when it lives in a list.
+ * buttons next to it. The title and description carry the row; topics, stars
+ * and forks are the only metadata kept (dates and relation labels are noise
+ * here). The full-card grid lives in RepoCard. Wrap it in a list item (`<li>`)
+ * when it lives in a list.
  */
 export function RepoListItem({
   repo,
@@ -34,7 +36,7 @@ export function RepoListItem({
     <div
       onMouseMove={onMouseMove}
       className={cn(
-        "group relative flex items-start gap-3 px-3 py-2 transition-colors hover:bg-base-content/[0.03]",
+        "group relative flex items-start gap-3 px-3 py-2.5 transition-colors hover:bg-base-content/[0.03]",
         active && "bg-base-content/5",
       )}
       data-test={testId ?? "repo-item"}
@@ -47,42 +49,33 @@ export function RepoListItem({
         className="focus-visible:ring-primary/60 absolute inset-0 rounded-md outline-none focus-visible:ring-2"
         data-test="repo-open"
       />
-      <div className="pointer-events-none flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="pointer-events-none flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-base-content group-hover:text-primary truncate font-medium">
+          <span className="text-base-content group-hover:text-primary min-w-0 truncate font-medium">
             {repo.fullName}
           </span>
           {repo.private ? <Badge variant="secondary">Private</Badge> : null}
           {repo.archived ? <Badge variant="outline">Archived</Badge> : null}
         </div>
-        {repo.description ? (
-          <p className="text-base-content/60 line-clamp-2 max-w-prose text-sm">
-            {repo.description}
-          </p>
-        ) : null}
-        <div className="text-base-content/45 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className="inline-flex items-center gap-1">
-            {repo.starredAt ? (
-              <Star className="size-3" aria-hidden />
-            ) : (
-              <BookMarked className="size-3" aria-hidden />
-            )}
-            {repo.starredAt ? "Starred" : "Mine"}
-          </span>
-          {repo.language ? <span>{repo.language}</span> : null}
-          <span className="inline-flex items-center gap-1">
+
+        <p className="text-base-content/70 line-clamp-2 max-w-prose text-sm leading-5">
+          {repo.description ?? "No description"}
+        </p>
+
+        <div className="text-base-content/40 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          {topics.slice(0, 4).map((topic) => (
+            <span key={topic} className="text-base-content/50 max-w-40 truncate">
+              #{topic}
+            </span>
+          ))}
+          <span className="inline-flex items-center gap-1" title="Stars">
             <Star className="size-3" aria-hidden />
             {formatRepoCount(repo.stars)}
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1" title="Forks">
             <GitFork className="size-3" aria-hidden />
             {formatRepoCount(repo.forks)}
           </span>
-          {repo.starredAt ? <span>Starred {formatRepoDate(repo.starredAt)}</span> : null}
-          {repo.pushedAt ? <span>Pushed {formatRepoDate(repo.pushedAt)}</span> : null}
-          {topics.slice(0, 6).map((topic) => (
-            <span key={topic}>#{topic}</span>
-          ))}
         </div>
       </div>
       <div className="relative z-10 flex shrink-0 items-center gap-0.5">

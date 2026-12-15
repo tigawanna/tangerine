@@ -2,20 +2,24 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRepoDetail } from "@/data-access-layer/github/repos";
-import { useNavigate } from "@tanstack/react-router";
+import { activeTab, closeTab } from "@/modules/desktop-shell/tabs-state";
+import { getTabsState, updateTabs } from "@/modules/desktop-shell/tabs-store";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Browser } from "@wailsio/runtime";
 import {
-  ArrowLeft,
   Bookmark,
+  ChevronLeft,
   Clock,
+  Ellipsis,
   ExternalLink,
   GitFork,
   Star,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ReadmeMarkdown } from "./ReadmeMarkdown";
 import { RelatedRepos } from "./RelatedRepos";
+import { RepoOptionsDialog } from "./RepoOptionsDialog";
 import { formatRepoCount, formatRepoDate, splitRepoFullName } from "./repo-format";
 
 /**
@@ -26,7 +30,33 @@ import { formatRepoCount, formatRepoDate, splitRepoFullName } from "./repo-forma
 export function RepoDetailPage({ fullName }: { fullName: string }) {
   const detail = useRepoDetail(fullName);
   const navigate = useNavigate();
-  const back = () => void navigate({ to: "/stars" });
+  const router = useRouter();
+  // Going back leaves this detail tab behind for nothing: return to the tab
+  // we came from, then close this one. `onResolved` waits for the popstate
+  // navigation so the origin tab is active before the close hands over.
+  const back = () => {
+    const tab = activeTab({ state: getTabsState() });
+    const closeThisTab = () => {
+      if (tab) updateTabs({ change: (state) => closeTab({ state, id: tab.id }) });
+    };
+    if (!tab) {
+      void navigate({ to: "/stars" });
+      return;
+    }
+    if (!router.history.canGoBack()) {
+      // Restored tab with no history: go to the list, then drop this tab.
+      void navigate({ to: "/stars" }).then(closeThisTab);
+      return;
+    }
+    const unsubscribe = router.subscribe("onResolved", () => {
+      unsubscribe();
+      closeThisTab();
+    });
+    router.history.back();
+  };
+  // Hooks stay above the loading/error returns: options is only rendered once
+  // the repo is loaded, but useState must run on every render.
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   if (detail.isPending) {
     return (
@@ -47,9 +77,9 @@ export function RepoDetailPage({ fullName }: { fullName: string }) {
         className="mx-auto flex w-full max-w-5xl flex-col items-start gap-4"
         data-test="repo-detail-error"
       >
-        <Button type="button" variant="ghost" size="sm" onClick={back}>
-          <ArrowLeft className="size-4" aria-hidden />
-          Starred
+        <Button type="button" variant="ghost" size="sm" onClick={back} data-test="repo-detail-back">
+          <ChevronLeft className="size-4" aria-hidden />
+          Back
         </Button>
         <p className="font-serif text-xl">Repository not found</p>
         <p className="max-w-prose text-sm text-base-content/60">
@@ -67,22 +97,47 @@ export function RepoDetailPage({ fullName }: { fullName: string }) {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-7 pb-12" data-test="repo-detail">
       <header className="flex flex-col gap-4 border-b border-base-content/10 pb-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="font-serif text-3xl tracking-tight break-words">
+          <div className="flex min-w-0 items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onClick={back}
+              aria-label="Go back"
+              title="Go back"
+              className="-ml-1 shrink-0"
+              data-test="repo-detail-back"
+            >
+              <ChevronLeft className="size-5" aria-hidden />
+            </Button>
+            <h1 className="min-w-0 font-serif text-3xl tracking-tight break-words">
               {owner ? <span className="text-base-content/40">{owner} / </span> : null}
               {name}
             </h1>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void Browser.OpenURL(repo.htmlUrl)}
-            data-test="repo-detail-github"
-          >
-            View on GitHub
-            <ExternalLink className="size-3.5" aria-hidden />
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void Browser.OpenURL(repo.htmlUrl)}
+              data-test="repo-detail-github"
+            >
+              View on GitHub
+              <ExternalLink className="size-3.5" aria-hidden />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              onClick={() => setOptionsOpen(true)}
+              aria-label="Repository options"
+              title="Repository options"
+              data-test="repo-options"
+            >
+              <Ellipsis className="size-4" aria-hidden />
+            </Button>
+          </div>
         </div>
 
         {repo.description ? (
@@ -142,6 +197,13 @@ export function RepoDetailPage({ fullName }: { fullName: string }) {
           <RelatedRepos repoId={repo.id} />
         </aside>
       </div>
+
+      <RepoOptionsDialog
+        repo={repo}
+        open={optionsOpen}
+        onOpenChange={setOptionsOpen}
+        onDeleted={back}
+      />
     </div>
   );
 }

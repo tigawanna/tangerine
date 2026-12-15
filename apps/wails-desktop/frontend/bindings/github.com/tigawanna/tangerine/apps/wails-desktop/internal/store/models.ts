@@ -106,6 +106,11 @@ export interface RepoDetail {
     "hasReadme": boolean;
 
     /**
+     * ViewerOwns drives the options dialog's edit/delete actions.
+     */
+    "viewerOwns": boolean;
+
+    /**
      * Readme is the full markdown text, nil when GitHub had none.
      */
     "readme": string | null;

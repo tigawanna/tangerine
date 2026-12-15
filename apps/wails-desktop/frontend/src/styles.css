@@ -154,6 +154,8 @@
   --animate-float-slow: float-slow 10s ease-in-out infinite;
   --animate-drift: drift 16s ease-in-out infinite;
   --animate-marquee: marquee 28s linear infinite;
+  /* Slow gear rotation for brand loading marks (web uses the same cadence). */
+  --animate-brand-spin: brand-spin 10s linear infinite;
 
   @keyframes accordion-down {
     from {
@@ -233,6 +235,11 @@
     }
     to {
       transform: translateX(-50%);
+    }
+  }
+  @keyframes brand-spin {
+    to {
+      transform: rotate(360deg);
     }
   }
   @keyframes reveal-up {

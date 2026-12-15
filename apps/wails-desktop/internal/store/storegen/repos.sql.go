@@ -400,7 +400,9 @@ SELECT
 	r.license, r.default_branch, r.created_at, r.updated_at, r.pushed_at,
 	r.readme,
 	(SELECT l.starred_at FROM repo_links l
-		WHERE l.repo_id = r.id AND l.viewer = ?1 AND l.relation = 'star') AS starred_at
+		WHERE l.repo_id = r.id AND l.viewer = ?1 AND l.relation = 'star') AS starred_at,
+	EXISTS (SELECT 1 FROM repo_links l
+		WHERE l.repo_id = r.id AND l.viewer = ?1 AND l.relation = 'owner') AS viewer_owns
 FROM repos r
 WHERE r.full_name = ?2
 	AND EXISTS (SELECT 1 FROM repo_links l WHERE l.repo_id = r.id AND l.viewer = ?1)
@@ -431,6 +433,7 @@ type RepoDetailRow struct {
 	PushedAt      sql.NullString
 	Readme        sql.NullString
 	StarredAt     sql.NullString
+	ViewerOwns    bool
 }
 
 // Everything the detail page shows for one stored repo, including the README.
@@ -459,6 +462,7 @@ func (q *Queries) RepoDetail(ctx context.Context, arg RepoDetailParams) (RepoDet
 		&i.PushedAt,
 		&i.Readme,
 		&i.StarredAt,
+		&i.ViewerOwns,
 	)
 	return i, err
 }
@@ -590,6 +594,43 @@ type TouchReadmeParams struct {
 
 func (q *Queries) TouchReadme(ctx context.Context, arg TouchReadmeParams) error {
 	_, err := q.db.ExecContext(ctx, touchReadme, arg.EnrichedAt, arg.EnrichedPushedAt, arg.ID)
+	return err
+}
+
+const updateRepoMeta = `-- name: UpdateRepoMeta :exec
+UPDATE repos SET description = ?, homepage = ?, topics = ? WHERE full_name = ?
+`
+
+type UpdateRepoMetaParams struct {
+	Description sql.NullString
+	Homepage    sql.NullString
+	Topics      string
+	FullName    string
+}
+
+// Mirrors a description/homepage/topics edit made on GitHub.
+func (q *Queries) UpdateRepoMeta(ctx context.Context, arg UpdateRepoMetaParams) error {
+	_, err := q.db.ExecContext(ctx, updateRepoMeta,
+		arg.Description,
+		arg.Homepage,
+		arg.Topics,
+		arg.FullName,
+	)
+	return err
+}
+
+const updateRepoPrivate = `-- name: UpdateRepoPrivate :exec
+UPDATE repos SET private = ? WHERE full_name = ?
+`
+
+type UpdateRepoPrivateParams struct {
+	Private  int64
+	FullName string
+}
+
+// Mirrors a visibility change made on GitHub.
+func (q *Queries) UpdateRepoPrivate(ctx context.Context, arg UpdateRepoPrivateParams) error {
+	_, err := q.db.ExecContext(ctx, updateRepoPrivate, arg.Private, arg.FullName)
 	return err
 }
 

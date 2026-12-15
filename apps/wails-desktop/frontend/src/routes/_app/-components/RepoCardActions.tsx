@@ -9,11 +9,12 @@ import {
 } from "@/components/ui/dialog";
 import {
   useDeleteRepo,
+  useSetRepoPrivate,
   useSetRepoStarred,
   type ListedRepo,
 } from "@/data-access-layer/github/repos";
 import { cn } from "@/lib/utils";
-import { Star, Trash2 } from "lucide-react";
+import { Lock, Star, Trash2, Unlock } from "lucide-react";
 import { useState } from "react";
 import { formatRepoCount } from "./repo-format";
 
@@ -63,6 +64,87 @@ export function RepoStarButton({ repo }: { repo: ListedRepo }) {
         onOpenChange={setErrorOpen}
         title="Could not update star"
         error={star.error}
+      />
+    </>
+  );
+}
+
+/**
+ * Visibility toggle for a card: lock when public (make private), unlock when
+ * private (make public). It confirms first, because flipping visibility
+ * changes who can see the code.
+ */
+export function RepoPrivacyButton({ repo }: { repo: ListedRepo }) {
+  const setPrivate = useSetRepoPrivate();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [errorOpen, setErrorOpen] = useState(false);
+  const nextPrivate = !repo.private;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setConfirmOpen(true)}
+        className="bg-base-100/90 text-base-content/70 hover:text-base-content border-base-300 inline-flex size-8 items-center justify-center rounded-lg border backdrop-blur-sm transition-colors"
+        aria-label={nextPrivate ? `Make ${repo.fullName} private` : `Make ${repo.fullName} public`}
+        title={nextPrivate ? "Make private" : "Make public"}
+        data-test={`repo-privacy-${repo.fullName}`}
+      >
+        {repo.private ? (
+          <Unlock className="size-4" aria-hidden />
+        ) : (
+          <Lock className="size-4" aria-hidden />
+        )}
+      </button>
+
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{nextPrivate ? "Make private" : "Make public"}?</DialogTitle>
+            <DialogDescription>
+              <span className="font-mono">{repo.fullName}</span> will{" "}
+              {nextPrivate
+                ? "be hidden from everyone except you and its collaborators."
+                : "become visible to everyone on GitHub."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={setPrivate.isPending}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={setPrivate.isPending}
+              onClick={() =>
+                setPrivate.mutate(
+                  { fullName: repo.fullName, private: nextPrivate },
+                  {
+                    onSuccess: () => setConfirmOpen(false),
+                    onError: () => {
+                      setConfirmOpen(false);
+                      setErrorOpen(true);
+                    },
+                  },
+                )
+              }
+              data-test="repo-privacy-confirm"
+            >
+              {setPrivate.isPending ? "Saving…" : nextPrivate ? "Make private" : "Make public"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ActionErrorDialog
+        open={errorOpen}
+        onOpenChange={setErrorOpen}
+        title="Could not change visibility"
+        error={setPrivate.error}
       />
     </>
   );

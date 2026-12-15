@@ -237,3 +237,71 @@ func (s *RepoIngestService) DeleteRepo(fullName string) (DeleteRepoResult, error
 	}
 	return DeleteRepoResult{Deleted: true}, nil
 }
+
+// UpdateRepo edits fullName's description, homepage and topics on GitHub, then
+// mirrors them in the local store so the detail page and cards update without
+// waiting for a crawl. Only someone with push access (the owner) can; other
+// repos get GitHub's 403 back. Bound to the WebView:
+// window.go...RepoIngestService.UpdateRepo.
+func (s *RepoIngestService) UpdateRepo(fullName, description, homepage string, topics []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if s.d.Viewer() == "" {
+		return ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return errNoStore
+	}
+	description = strings.TrimSpace(description)
+	homepage = strings.TrimSpace(homepage)
+	cleaned := cleanTopics(topics)
+	if err := s.d.GitHub.UpdateRepo(ctx, fullName, github.RepoUpdate{
+		Description: description,
+		Homepage:    homepage,
+		Topics:      cleaned,
+	}); err != nil {
+		return err
+	}
+	return db.UpdateRepoMeta(ctx, fullName, description, homepage, cleaned)
+}
+
+// SetRepoPrivate flips fullName's visibility on GitHub (admin rights needed),
+// then mirrors it in the local store. Bound to the WebView:
+// window.go...RepoIngestService.SetRepoPrivate.
+func (s *RepoIngestService) SetRepoPrivate(fullName string, private bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if s.d.Viewer() == "" {
+		return ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return errNoStore
+	}
+	if err := s.d.GitHub.SetRepoPrivate(ctx, fullName, private); err != nil {
+		return err
+	}
+	return db.UpdateRepoPrivate(ctx, fullName, private)
+}
+
+// cleanTopics normalizes what the dialog typed: GitHub topics are lowercase,
+// trimmed tokens with no duplicates. Limits (20 topics, 50 chars each) are left
+// to GitHub so its error message reaches the dialog instead of being silently
+// truncated.
+func cleanTopics(topics []string) []string {
+	seen := make(map[string]struct{}, len(topics))
+	out := make([]string, 0, len(topics))
+	for _, topic := range topics {
+		topic = strings.ToLower(strings.TrimSpace(topic))
+		if topic == "" {
+			continue
+		}
+		if _, duplicate := seen[topic]; duplicate {
+			continue
+		}
+		seen[topic] = struct{}{}
+		out = append(out, topic)
+	}
+	return out
+}

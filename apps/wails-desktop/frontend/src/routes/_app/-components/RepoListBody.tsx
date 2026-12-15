@@ -1,7 +1,10 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ListedRepo } from "@/data-access-layer/github/repos";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { RepoBulkToolbar } from "./RepoBulkToolbar";
 import { RepoCard } from "./RepoCard";
+import type { RepoSelection } from "./repo-selection";
 import { repoDetailTarget } from "./search/repo-detail-target";
 
 /**
@@ -15,6 +18,10 @@ const RepoGridClass = "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-
  * and empty messages, otherwise a responsive grid of RepoCards. Page changes
  * keep the previous cards (keepPreviousData), so only the first load is a
  * skeleton.
+ *
+ * `selection` adds the bulk toolbar and per-card checkboxes for lists backed by
+ * the viewer's own library (local store), where delete/unstar/private actions
+ * exist. Another user's repos pass nothing.
  */
 export function RepoListBody({
   repos,
@@ -23,6 +30,7 @@ export function RepoListBody({
   emptyTitle,
   emptyDescription,
   onOpenRepo,
+  selection,
 }: {
   repos: ListedRepo[];
   isPending: boolean;
@@ -34,9 +42,23 @@ export function RepoListBody({
    * repos that are not in the local store (another user's GitHub repos).
    */
   onOpenRepo?: (repo: ListedRepo) => void;
+  /**
+   * Multi-select state from the list that owns the search row, so the toggle
+   * and the grid share one store. Omit for read-only lists.
+   */
+  selection?: RepoSelection;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
+  const selectionStore = selection?.store;
+
+  // A page change, delete or prune removes rows: drop their selection so a
+  // bulk action never touches an item the user can no longer see.
+  useEffect(() => {
+    if (!selectionStore) return;
+    selectionStore.retain(repos.map((repo) => repo.fullName));
+  }, [repos, selectionStore]);
+
   if (isPending) {
     return (
       <div className={RepoGridClass} data-test="repos-loading">
@@ -77,29 +99,37 @@ export function RepoListBody({
     );
   }
   return (
-    <ol className={RepoGridClass} data-test="repos-list">
-      {repos.map((repo) => (
-        // Cards open a detail page on click; hovering preloads its loader.
-        // External repos have no local detail route, so neither applies.
-        <li
-          key={repo.id}
-          className="min-w-0"
-          onMouseEnter={
-            onOpenRepo ? undefined : () => void router.preloadRoute(repoDetailTarget(repo))
-          }
-        >
-          <RepoCard
-            repo={repo}
-            onOpenDetails={() => {
-              if (onOpenRepo) {
-                onOpenRepo(repo);
-                return;
-              }
-              void navigate(repoDetailTarget(repo));
-            }}
-          />
-        </li>
-      ))}
-    </ol>
+    <div className="flex flex-col gap-3">
+      {selection?.editing ? <RepoBulkToolbar selection={selection} repos={repos} /> : null}
+      <ol className={RepoGridClass} data-test="repos-list">
+        {repos.map((repo) => (
+          // Cards open a detail page on click; hovering preloads its loader.
+          // External repos have no local detail route, so neither applies.
+          // Preloading is skipped in select mode: a click there selects.
+          <li
+            key={repo.id}
+            className="min-w-0"
+            onMouseEnter={
+              onOpenRepo || selection?.editing
+                ? undefined
+                : () => void router.preloadRoute(repoDetailTarget(repo))
+            }
+          >
+            <RepoCard
+              repo={repo}
+              selectionStore={selection?.store}
+              selectionMode={selection?.editing ?? false}
+              onOpenDetails={() => {
+                if (onOpenRepo) {
+                  onOpenRepo(repo);
+                  return;
+                }
+                void navigate(repoDetailTarget(repo));
+              }}
+            />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

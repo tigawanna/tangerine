@@ -96,6 +96,15 @@ export function Search(query: string, relation: string, limit: number): $Cancell
 }
 
 /**
+ * SetRepoPrivate flips fullName's visibility on GitHub (admin rights needed),
+ * then mirrors it in the local store. Bound to the WebView:
+ * window.go...RepoIngestService.SetRepoPrivate.
+ */
+export function SetRepoPrivate(fullName: string, $private: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3609446698, fullName, $private);
+}
+
+/**
  * SetStarred stars or unstars fullName on GitHub, then mirrors it in the local
  * store so lists and counts update without waiting for the next crawl. Bound to
  * the WebView: window.go...RepoIngestService.SetStarred.
@@ -131,4 +140,15 @@ export function StartLatestRefresh(force: boolean): $CancellablePromise<void> {
  */
 export function Status(): $CancellablePromise<$models.IngestStatus> {
     return $Call.ByID(2728099571);
+}
+
+/**
+ * UpdateRepo edits fullName's description, homepage and topics on GitHub, then
+ * mirrors them in the local store so the detail page and cards update without
+ * waiting for a crawl. Only someone with push access (the owner) can; other
+ * repos get GitHub's 403 back. Bound to the WebView:
+ * window.go...RepoIngestService.UpdateRepo.
+ */
+export function UpdateRepo(fullName: string, description: string, homepage: string, topics: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2889749868, fullName, description, homepage, topics);
 }
