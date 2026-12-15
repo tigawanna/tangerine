@@ -36,7 +36,7 @@ const recentReposInput = z.object({
 });
 
 export const getRecentRepos = createServerFn({ method: "GET" })
-  .inputValidator(recentReposInput)
+  .validator(recentReposInput)
   .handler(async ({ data }) => {
     try {
       const result = await createGitHubClient(await getGithubToken()).getRecentRepos({

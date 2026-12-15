@@ -4,7 +4,8 @@ import { useState } from "react";
 import { RouteStatusShell } from "./RouteStatusShell";
 
 interface RouterErrorComponentProps {
-  error: Error;
+  /** The router hands over whatever was thrown, so it may not be an Error. */
+  error: unknown;
   reset?: () => void;
 }
 
@@ -20,7 +21,9 @@ function formatErrorDump(error: unknown): string {
     if (current instanceof Error) {
       blocks.push(
         [
-          depth === 0 ? `${current.name}: ${current.message}` : `Caused by: ${current.name}: ${current.message}`,
+          depth === 0
+            ? `${current.name}: ${current.message}`
+            : `Caused by: ${current.name}: ${current.message}`,
           current.stack ?? "(no stack)",
         ].join("\n"),
       );
@@ -42,6 +45,10 @@ function formatErrorDump(error: unknown): string {
 }
 
 export function RouterErrorComponent({ error, reset }: RouterErrorComponentProps) {
+  // Normalize once: the details panel and dump handle Error chains, but the
+  // router may throw a string or anything else.
+  const normalizedError = error instanceof Error ? error : new Error(String(error));
+
   function reloadPage() {
     window.location.reload();
   }
@@ -77,7 +84,7 @@ export function RouterErrorComponent({ error, reset }: RouterErrorComponentProps
           </Link>
         </>
       }
-      footer={<RouterErrorDetailsPanel error={error} />}
+      footer={<RouterErrorDetailsPanel error={normalizedError} />}
     />
   );
 }
