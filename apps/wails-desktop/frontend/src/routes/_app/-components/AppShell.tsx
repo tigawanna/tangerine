@@ -1,5 +1,5 @@
 /* Signed-in chrome, in Crafted's layout: collapsible sidebar on the left,
-   editor-style tabs over the page. */
+   editor-style tabs over the page, a status bar under it. */
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Outlet } from "@tanstack/react-router";
@@ -7,6 +7,7 @@ import { GlobalSearch } from "./search/GlobalSearch";
 import { useShellCommands } from "./shell/hooks/use-shell-commands";
 import { useShellShortcuts } from "./shell/hooks/use-shell-shortcuts";
 import { useTabSync } from "./shell/hooks/use-tab-sync";
+import { StatusBar } from "./shell/status-bar/StatusBar";
 import { TabStrip } from "./shell/tabs/TabStrip";
 import { AppSidebar } from "./sidebar/AppSidebar";
 import { readSidebarOpen } from "./sidebar/sidebar-routes";
@@ -51,6 +52,7 @@ function ShellBody() {
       >
         <Outlet />
       </main>
+      <StatusBar />
     </>
   );
 }

@@ -270,7 +270,7 @@ func (s *Store) SearchRepos(ctx context.Context, viewer, model string, rel Relat
 	}
 	rows, err := s.q.SearchRepos(ctx, storegen.SearchReposParams{
 		Viewer:      viewer,
-		QueryVector: vectorJSON(queryVector),
+		QueryVector: vectorBlob(queryVector),
 		Model:       model,
 		Relation:    string(rel),
 		MaxResults:  int64(limit),
@@ -304,6 +304,17 @@ func decodeFloat32Vector(blob []byte) []float32 {
 		vector[i] = math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
 	}
 	return vector
+}
+
+// vectorBlob writes a float32 vector as ext/vec's little-endian blob, the
+// format the embedding column holds: the inverse of decodeFloat32Vector.
+// Passing it as-is skips parsing a few KB of JSON on every search.
+func vectorBlob(v []float32) []byte {
+	blob := make([]byte, len(v)*4)
+	for i, f := range v {
+		binary.LittleEndian.PutUint32(blob[i*4:], math.Float32bits(f))
+	}
+	return blob
 }
 
 // vectorJSON writes a float32 vector as the JSON array ext/vec parses.

@@ -3,10 +3,11 @@ import type { SearchRelation } from "@/data-access-layer/github/repos";
 import { createFileRoute } from "@tanstack/react-router";
 import { Activity, type ReactNode } from "react";
 import { EmbeddingsActivitySection } from "./-components/EmbeddingsActivitySection";
+import { IndexesSection } from "./-components/IndexesSection";
 import { ModelCatalogSection } from "./-components/ModelCatalogSection";
 import { StoredVectorsSection } from "./-components/StoredVectorsSection";
 
-const EmbeddingsTabs = ["models", "vectors", "activity"] as const;
+const EmbeddingsTabs = ["models", "index", "vectors", "activity"] as const;
 
 export type EmbeddingsTab = (typeof EmbeddingsTabs)[number];
 
@@ -21,6 +22,7 @@ type EmbeddingsSearch = {
 
 const TabLabels: Record<EmbeddingsTab, string> = {
   models: "Models",
+  index: "Index",
   vectors: "Stored vectors",
   activity: "Activity",
 };
@@ -61,6 +63,7 @@ function EmbeddingsPage() {
 
   const panels: { value: EmbeddingsTab; content: ReactNode }[] = [
     { value: "models", content: <ModelCatalogSection /> },
+    { value: "index", content: <IndexesSection /> },
     {
       value: "vectors",
       content: (

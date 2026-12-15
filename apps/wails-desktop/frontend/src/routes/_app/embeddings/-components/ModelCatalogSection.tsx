@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Switch } from "@/components/ui/switch";
 import {
+  cancelModelDownload,
   useActiveEmbeddingModel,
   useDownloadEmbeddingModel,
   useEmbeddingModels,
@@ -9,16 +9,9 @@ import {
 } from "@/data-access-layer/embeddings/models";
 import { useRuntimeProgress } from "@/data-access-layer/embeddings/runtime";
 import { useEmbedMissing } from "@/data-access-layer/embeddings/vectors";
-import { cn } from "@/lib/utils";
 import { Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
-
-/** Human-readable file size for the model cards. */
-export function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "unknown size";
-  const megabytes = bytes / (1024 * 1024);
-  return megabytes >= 1024 ? `${(megabytes / 1024).toFixed(2)} GB` : `${Math.round(megabytes)} MB`;
-}
+import { ModelCard } from "./models/ModelCard";
 
 /**
  * Model catalog: download any model, pick the active one. The choice is
@@ -65,7 +58,8 @@ export function ModelCatalogSection() {
           <h2 className="font-medium text-lg">Models</h2>
           <p className="text-sm text-base-content/60">
             All EmbeddingGemma 2 bundles share one text tower, so their text vectors are
-            interchangeable. Pick the smallest one you need.
+            interchangeable. Pick the smallest one you need. Models are shared with other apps on
+            this computer, so each one downloads once.
           </p>
         </div>
         {missing.length > 1 ? (
@@ -85,9 +79,22 @@ export function ModelCatalogSection() {
 
       {downloading ? (
         <div className="flex flex-col gap-1 rounded-lg border border-base-content/10 p-3">
-          <span className="text-xs text-base-content/60" role="status">
-            {progress?.file ? `Downloading ${progress.file}` : "Preparing local AI…"}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-base-content/60" role="status">
+              {progress?.file ? `Downloading ${progress.file}` : "Preparing local AI…"}
+            </span>
+            {progress?.phase === "downloading" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void cancelModelDownload()}
+                data-test="embeddings-cancel-download"
+              >
+                Cancel
+              </Button>
+            ) : null}
+          </div>
           <Progress
             value={percent}
             className={percent === undefined ? "animate-pulse" : undefined}
@@ -96,59 +103,16 @@ export function ModelCatalogSection() {
       ) : null}
 
       <div className="flex flex-col gap-2">
-        {catalog.map((model) => {
-          const active = model.id === activeID;
-          return (
-            <article
-              key={model.id}
-              className={cn(
-                "flex items-center gap-4 rounded-lg border p-4 transition-colors",
-                active ? "border-primary/40 bg-primary/5" : "border-base-content/10",
-              )}
-              data-test={`embeddings-model-${model.id}`}
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <h3 className="text-sm font-semibold">{model.name}</h3>
-                  <span className="text-xs text-base-content/50 tabular-nums">
-                    {formatBytes(
-                      model.downloaded ? model.onDiskBytes || model.approxBytes : model.approxBytes,
-                    )}
-                    {model.downloaded ? " on disk" : " to download"}
-                  </span>
-                </div>
-                <p className="text-sm text-base-content/60">{model.description}</p>
-              </div>
-              <div className="flex shrink-0 items-center">
-                {model.downloaded ? (
-                  <Switch
-                    checked={active}
-                    disabled={select.isPending}
-                    onCheckedChange={(checked) => {
-                      // One model is always in use: turning the active one
-                      // off is ignored, turning another on switches to it.
-                      if (checked) select.mutate(model.id);
-                    }}
-                    aria-label={`Use ${model.name}`}
-                    data-test={`embeddings-select-${model.id}`}
-                  />
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={download.isPending || downloadingAll}
-                    onClick={() => download.mutate(model.id)}
-                    data-test={`embeddings-download-${model.id}`}
-                  >
-                    <Download className="size-4" aria-hidden />
-                    Download
-                  </Button>
-                )}
-              </div>
-            </article>
-          );
-        })}
+        {catalog.map((model) => (
+          <ModelCard
+            key={model.id}
+            model={model}
+            active={model.id === activeID}
+            busy={select.isPending || download.isPending || downloadingAll}
+            onSelect={() => select.mutate(model.id)}
+            onDownload={() => download.mutate(model.id)}
+          />
+        ))}
         {models.isPending
           ? Array.from({ length: 3 }, (_, index) => (
               <div

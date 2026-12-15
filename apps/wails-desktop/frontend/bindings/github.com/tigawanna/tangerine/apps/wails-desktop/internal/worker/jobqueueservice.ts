@@ -71,9 +71,36 @@ export function Jobs(limit: number, offset: number): $CancellablePromise<$models
 }
 
 /**
+ * Pause holds every job for the given minutes (capped at MaxPause; 0 or
+ * less resumes). Running jobs are stopped and handed back to the queue for
+ * when the pause ends, without counting as a failed attempt. Bound: the
+ * status bar's and the activity page's "Pause".
+ */
+export function Pause(minutes: number): $CancellablePromise<void> {
+    return $Call.ByID(3734590085, minutes);
+}
+
+/**
  * RequeueDead puts dead messages back in the queue and returns how many
  * moved. Bound: after a fix (or a model download), the page can retry them.
  */
 export function RequeueDead(ids: number[] | null): $CancellablePromise<number> {
     return $Call.ByID(4107648929, ids);
+}
+
+/**
+ * Resume ends a pause now and brings the jobs it held back forward, so they
+ * run at once instead of waiting out the rest of the pause. Bound.
+ */
+export function Resume(): $CancellablePromise<void> {
+    return $Call.ByID(1405951330);
+}
+
+/**
+ * StopAll cancels every running job and removes every waiting or delayed
+ * one, and reports how many it touched. The next sync enqueues what is still
+ * needed. Bound: "Stop all".
+ */
+export function StopAll(): $CancellablePromise<number> {
+    return $Call.ByID(1551561580);
 }

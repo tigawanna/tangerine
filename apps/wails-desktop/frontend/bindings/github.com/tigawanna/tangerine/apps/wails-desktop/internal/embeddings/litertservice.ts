@@ -25,6 +25,14 @@ export function ActiveModel(): $CancellablePromise<string> {
 }
 
 /**
+ * CancelDownload stops the model download in flight; a later Download
+ * starts over.
+ */
+export function CancelDownload(): $CancellablePromise<void> {
+    return $Call.ByID(1012662099);
+}
+
+/**
  * DeleteModel removes a downloaded model from the shared models folder, for
  * every app that uses it (the settings page warns first, from SharedWith).
  */

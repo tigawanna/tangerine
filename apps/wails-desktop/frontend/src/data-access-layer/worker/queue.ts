@@ -85,3 +85,30 @@ export function useDeleteDead() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["worker"] }),
   });
 }
+
+/** Holds every job for `minutes`; running ones are handed back for later. */
+export function usePauseQueue() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (minutes: number) => JobQueueService.Pause(minutes),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["worker"] }),
+  });
+}
+
+/** Ends a pause and runs what it held back. */
+export function useResumeQueue() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => JobQueueService.Resume(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["worker"] }),
+  });
+}
+
+/** Cancels running jobs and drops the backlog; the next sync re-queues. */
+export function useStopAllJobs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => JobQueueService.StopAll(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["worker"] }),
+  });
+}

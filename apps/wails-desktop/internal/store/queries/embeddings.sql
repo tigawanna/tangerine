@@ -80,24 +80,34 @@ LIMIT sqlc.arg(max_results);
 
 -- name: SearchRepos :many
 -- Semantic search: the viewer's repos nearest to a query vector. relation ''
--- searches owned and starred; 'owner'/'star' narrows it. EXISTS keeps a repo
--- linked by both relations to one row, and the starred_at subquery is the same
--- trick RepoDetail uses for the same reason.
+-- searches owned and starred; 'owner'/'star' narrows it.
+-- Top-k first: the CTE ranks only (repo_id, distance) and keeps the best
+-- max_results, so the wide repos columns and the starred_at subquery are read
+-- for those rows alone, not for every candidate. EXISTS keeps a repo linked
+-- by both relations to one row.
+-- query_vector is ext/vec's little-endian float32 blob (the format the
+-- embedding column already has), so no JSON is parsed per query.
 -- vec_distance_cosine comes from ext/vec: 0 is identical, 2 is opposite.
+WITH nearest AS (
+	SELECT re.repo_id,
+		vec_distance_cosine(re.embedding, CAST(sqlc.arg(query_vector) AS BLOB)) AS distance
+	FROM repo_embeddings re
+	WHERE re.model = sqlc.arg(model) AND re.chunk = 0
+		AND EXISTS (
+			SELECT 1 FROM repo_links l
+			WHERE l.repo_id = re.repo_id AND l.viewer = sqlc.arg(viewer)
+				AND (sqlc.arg(relation) = '' OR l.relation = sqlc.arg(relation))
+		)
+	ORDER BY distance
+	LIMIT sqlc.arg(max_results)
+)
 SELECT
 	r.id, r.full_name, r.description, r.html_url, r.language, r.topics,
 	r.stars, r.forks, r.private, r.fork, r.archived, r.pushed_at,
 	(SELECT l.starred_at FROM repo_links l
 		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer) AND l.relation = 'star') AS starred_at,
 	(r.readme IS NOT NULL AND r.readme <> '') AS has_readme,
-	vec_distance_cosine(re.embedding, vec_f32(sqlc.arg(query_vector))) AS distance
-FROM repo_embeddings re
-JOIN repos r ON r.id = re.repo_id
-WHERE re.model = sqlc.arg(model) AND re.chunk = 0
-	AND EXISTS (
-		SELECT 1 FROM repo_links l
-		WHERE l.repo_id = r.id AND l.viewer = sqlc.arg(viewer)
-			AND (sqlc.arg(relation) = '' OR l.relation = sqlc.arg(relation))
-	)
-ORDER BY distance
-LIMIT sqlc.arg(max_results);
+	n.distance
+FROM nearest n
+JOIN repos r ON r.id = n.repo_id
+ORDER BY n.distance;

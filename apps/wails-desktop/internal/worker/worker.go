@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/liustack/sqlite"
@@ -59,6 +60,13 @@ type JobQueueService struct {
 	runningMu sync.Mutex
 	running   map[int64]context.CancelFunc
 
+	// pausedUntil is when a pause ends (Unix ms, 0: not paused); see
+	// pause.go. pausedMu guards held, the jobs a pause handed back, which
+	// Resume brings forward.
+	pausedUntil atomic.Int64
+	pausedMu    sync.Mutex
+	held        map[int64]bool
+
 	db     *sql.DB
 	q      *queue.Queue
 	cancel context.CancelFunc
@@ -73,6 +81,7 @@ func NewJobQueueService(path string, log *slog.Logger) *JobQueueService {
 		log:      log.With("component", "worker"),
 		handlers: map[string]JobHandler{},
 		running:  map[int64]context.CancelFunc{},
+		held:     map[int64]bool{},
 	}
 }
 
@@ -126,6 +135,8 @@ type Stats struct {
 	// OldestWaitMs is how long the oldest due message has waited to be
 	// taken: when it grows, nothing is consuming.
 	OldestWaitMs int64 `json:"oldestWaitMs"`
+	// PausedUntil is when a pause ends (Unix ms, 0: not paused).
+	PausedUntil int64 `json:"pausedUntil,omitempty"`
 }
 
 // QueueStats reports the backlog.
@@ -137,7 +148,10 @@ func QueueStats(ctx context.Context, s *JobQueueService) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
-	var out Stats
+	out := Stats{PausedUntil: s.pausedUntil.Load()}
+	if s.pausedFor() == 0 {
+		out.PausedUntil = 0 // over, even if nothing has cleared it yet
+	}
 	for _, sub := range subs {
 		out.Waiting += sub.Waiting
 		out.Delayed += sub.Delayed
@@ -458,6 +472,10 @@ func (s *JobQueueService) dispatchQueuedJob(ctx context.Context, m *queue.Messag
 		s.log.Warn("dropping job with no registered handler", "id", m.ID, "kind", queuedJob.Kind)
 		return nil
 	}
+	// Paused: hand the job back for when the pause ends, untouched.
+	if left := s.pausedFor(); left > 0 {
+		return s.holdForPause(m.ID, left)
+	}
 	// A per-job context so CancelJob can stop this one handler without
 	// touching the consume loop or its siblings.
 	jobCtx, cancel := context.WithCancel(ctx)
@@ -472,6 +490,10 @@ func (s *JobQueueService) dispatchQueuedJob(ctx context.Context, m *queue.Messag
 	}()
 	err := handler(jobCtx, queuedJob)
 	if jobCtx.Err() != nil && err != nil {
+		// Stopped by Pause: run it again when the pause ends.
+		if left := s.pausedFor(); left > 0 {
+			return s.holdForPause(m.ID, left)
+		}
 		// Cancelled from the UI: the job is done, not failed, so the queue
 		// must not retry it.
 		return nil

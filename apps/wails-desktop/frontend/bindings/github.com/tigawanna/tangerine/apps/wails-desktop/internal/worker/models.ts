@@ -55,4 +55,9 @@ export interface Stats {
      * taken: when it grows, nothing is consuming.
      */
     "oldestWaitMs": number;
+
+    /**
+     * PausedUntil is when a pause ends (Unix ms, 0: not paused).
+     */
+    "pausedUntil"?: number;
 }

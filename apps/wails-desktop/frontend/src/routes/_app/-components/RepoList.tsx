@@ -41,7 +41,6 @@ export function RepoList() {
           </p>
         </div>
         <RepoIngestActions
-          status={status.data}
           busy={busy}
           onRefresh={() => refresh.mutate()}
           onIngest={() => ingest.mutate()}

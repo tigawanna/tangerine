@@ -54,3 +54,22 @@ export function usePrepareEmbeddingModel() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["embeddings"] }),
   });
 }
+
+/** Deletes a downloaded model from the shared models folder (every app). */
+export function useDeleteEmbeddingModel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => LiteRTService.DeleteModel(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["embeddings"] }),
+  });
+}
+
+/** Opens the file manager on a model (or on the shared folder for ""). */
+export function revealEmbeddingModel(id: string) {
+  return LiteRTService.RevealModel(id);
+}
+
+/** Stops the model download in flight. */
+export function cancelModelDownload() {
+  return LiteRTService.CancelDownload();
+}

@@ -100,3 +100,9 @@ func (s *LiteRTService) RevealModel(id string) error {
 func (s *LiteRTService) ModelsFolder() string {
 	return s.models.ModelsDir()
 }
+
+// CancelDownload stops the model download in flight; a later Download
+// starts over.
+func (s *LiteRTService) CancelDownload() {
+	s.models.CancelDownload()
+}
