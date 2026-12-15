@@ -36,20 +36,40 @@ export function LandingDesktopCta() {
   }
 
   return (
-    <section className="bg-landing-surface text-landing-fg" data-test="landing-desktop">
+    <section
+      id="desktop"
+      className="bg-landing-surface text-landing-fg scroll-mt-8"
+      data-test="landing-desktop"
+    >
       <div className="landing-scroll-reveal mx-auto grid max-w-6xl gap-8 px-4 py-14 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-center md:gap-12 md:py-20">
         <div className="max-w-md">
           <p className="landing-display text-landing-amber inline-flex items-center gap-2 text-sm font-semibold tracking-[0.2em] uppercase">
             <Monitor className="size-4" aria-hidden />
-            Desktop app
+            Desktop app · Local AI
           </p>
           <h2 className="landing-display text-landing-fg mt-3 text-[clamp(1.6rem,3.6vw,2.4rem)] leading-[1.1] font-bold tracking-[-0.03em]">
             Tangerine, on your desktop.
           </h2>
           <p className="text-landing-fg-muted mt-3 text-base leading-7">
-            A small native app with tabs and themes. Sign in with GitHub once and it stays signed
-            in.
+            Ask for the repo you mean in plain English. Search runs on your machine: EmbeddingGemma
+            2 embeds your repos and stars on LiteRT, and local RAG finds the nearest match.
           </p>
+          <p className="text-landing-fg-muted mt-3 text-base leading-7">
+            A small native app with tabs and themes. Sign in with GitHub once and it stays signed
+            in. Nothing leaves your computer.
+          </p>
+          <ul className="text-landing-fg-muted mt-5 space-y-2 text-sm">
+            {[
+              "Local RAG index over your repos and stars",
+              "EmbeddingGemma 2 embeddings on the LiteRT runtime",
+              "Semantic search and related repos, even offline",
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2">
+                <Check className="text-landing-amber mt-0.5 size-4 shrink-0" aria-hidden />
+                {item}
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="border-landing-border bg-landing-surface-raised flex flex-col gap-3 rounded-xl border p-4">

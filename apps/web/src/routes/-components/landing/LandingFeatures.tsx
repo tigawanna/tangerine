@@ -65,16 +65,16 @@ const features = [
   },
   {
     title: "Natural language search",
-    body: "Coming later: ask for the starred repo you mean in plain English. Local RAG over your stars, not keyword bingo.",
-    href: "/viewer" as const,
+    body: "Ask for the starred repo you mean in plain English. Local RAG runs on your machine with EmbeddingGemma 2 on LiteRT, so it works offline and nothing leaves your device.",
+    href: "#desktop" as const,
     preview: <LandingMockSearchPreview className="min-h-48 md:min-h-64" />,
-    badge: "Soon",
-    openLabel: "Open stars",
+    badge: "Desktop",
+    openLabel: "Get the desktop app",
   },
 ] as const satisfies ReadonlyArray<{
   title: string;
   body: string;
-  href: "/viewer";
+  href: "/viewer" | "#desktop";
   preview: ReactNode;
   openLabel: string;
   badge?: string;
@@ -140,6 +140,8 @@ function FeatureMedia({ preview }: { preview: ReactNode }) {
 }
 
 function FeatureCopy({ feature }: { feature: Feature }) {
+  const testId = `landing-feature-${feature.title.toLowerCase().replace(/\s+/g, "-")}`;
+
   return (
     <div className="flex min-w-0 flex-col items-start">
       <div className="flex flex-wrap items-center gap-3">
@@ -155,14 +157,17 @@ function FeatureCopy({ feature }: { feature: Feature }) {
       <p className="text-landing-fg-muted mt-4 max-w-md text-base leading-7 md:text-lg md:leading-8">
         {feature.body}
       </p>
-      <Link
-        to={feature.href}
-        className="landing-cta-primary mt-8"
-        data-test={`landing-feature-${feature.title.toLowerCase().replace(/\s+/g, "-")}`}
-      >
-        {feature.openLabel}
-        <ArrowRight className="size-4" aria-hidden />
-      </Link>
+      {feature.href === "#desktop" ? (
+        <a href="#desktop" className="landing-cta-primary mt-8" data-test={testId}>
+          {feature.openLabel}
+          <ArrowRight className="size-4" aria-hidden />
+        </a>
+      ) : (
+        <Link to="/viewer" className="landing-cta-primary mt-8" data-test={testId}>
+          {feature.openLabel}
+          <ArrowRight className="size-4" aria-hidden />
+        </Link>
+      )}
     </div>
   );
 }

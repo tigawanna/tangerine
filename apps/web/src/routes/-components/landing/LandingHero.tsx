@@ -28,9 +28,7 @@ export function LandingHero() {
             <ArrowRight className="size-4" aria-hidden />
           </Link>
           <a
-            href={AppConfig.links.releases}
-            target="_blank"
-            rel="noreferrer"
+            href="#desktop"
             className="landing-cta-secondary"
             data-test="landing-hero-download-desktop"
           >

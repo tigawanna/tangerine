@@ -9,11 +9,11 @@ import { createFileRoute } from "@tanstack/react-router";
 
 const landingTitle = `${AppConfig.name} | GitHub dashboard without the reload tax`;
 const landingDescription =
-  "Browse GitHub repos and stars in a fast SPA shell. Ergonomic search, follow-graph hopping, bulk follow-back, and bulk repo cleanup without GitHub’s clunky full-page UI.";
+  "Browse GitHub repos and stars in a fast SPA shell, and search them in plain English on desktop with local RAG: EmbeddingGemma 2 on LiteRT. No full-page reloads.";
 const landingKeywords =
-  "tangerine, github dashboard, github stars, repository browser, github search, bulk follow back, bulk delete repos, spa, relay, tanstack";
+  "tangerine, github dashboard, github stars, repository browser, github search, bulk follow back, bulk delete repos, spa, relay, tanstack, desktop app, local ai, local rag, semantic search, natural language search, embeddinggemma, litert, offline search";
 const landingOgImage = AppConfig.absoluteAsset(AppConfig.assets.ogImage);
-const landingOgAlt = `${AppConfig.name}: browse GitHub repos, stars, and search in a quieter SPA dashboard`;
+const landingOgAlt = `${AppConfig.name}: browse GitHub repos and stars, and search them locally with RAG in the desktop app`;
 
 export const Route = createFileRoute("/")({
   component: LandingPage,
