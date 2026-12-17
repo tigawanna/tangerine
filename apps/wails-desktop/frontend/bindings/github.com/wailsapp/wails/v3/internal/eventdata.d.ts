@@ -14,6 +14,9 @@ import type * as embeddings$0 from "../../../../tigawanna/tangerine/apps/wails-d
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as repoingest$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/repoingest/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as telemetry$0 from "../../../../tigawanna/tangerine/apps/wails-desktop/internal/telemetry/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -21,6 +24,8 @@ declare module "@wailsio/runtime" {
             "auth:changed": auth$0.SessionInfo;
             "embeddings:runtime": embeddings$0.Progress;
             "repos:ingest": repoingest$0.IngestProgress;
+            "telemetry:sample": telemetry$0.Sample;
+            "telemetry:spike": telemetry$0.Spike;
         }
     }
 }

@@ -1,14 +1,18 @@
 /* The settings map: categories in the left rail, and the sections each one shows.
    Titles and keywords here only drive the rail and the search box; each section renders its own copy. */
-import { Palette, Sparkles, Type, type LucideIcon } from "lucide-react";
+import { Activity, Palette, Sparkles, Type, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import { ColorsCard } from "../ColorsCard";
 import { EmbeddingsCard } from "../EmbeddingsCard";
 import { FontCard } from "../FontCard";
+import { DataCard } from "../performance/DataCard";
+import { HistoryCard } from "../performance/HistoryCard";
+import { LiveCard } from "../performance/LiveCard";
+import { SpikesCard } from "../performance/SpikesCard";
 import { ScaleCard } from "../ScaleCard";
 import { ThemeModeCard } from "../ThemeModeCard";
 
-export type SettingsCategoryId = "appearance" | "fonts" | "ai";
+export type SettingsCategoryId = "appearance" | "fonts" | "ai" | "performance";
 
 export type SettingsCategory = {
   id: SettingsCategoryId;
@@ -30,6 +34,12 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: "appearance", label: "Appearance", description: "Theme and colors", icon: Palette },
   { id: "fonts", label: "Fonts", description: "Typeface and size", icon: Type },
   { id: "ai", label: "AI", description: "Local models and runtime", icon: Sparkles },
+  {
+    id: "performance",
+    label: "Performance",
+    description: "This app's CPU and memory, spikes and crashes",
+    icon: Activity,
+  },
 ];
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
@@ -67,6 +77,35 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: "Local AI",
     keywords: "ai embeddings embedding litert runtime model download search privacy local offline",
     Component: EmbeddingsCard,
+  },
+  {
+    // "performance" is also the category id, so the live card is its anchor.
+    id: "performance-live",
+    category: "performance",
+    title: "Live",
+    keywords: "performance cpu memory ram live monitor usage",
+    Component: LiveCard,
+  },
+  {
+    id: "performance-history",
+    category: "performance",
+    title: "History",
+    keywords: "performance cpu memory history median histogram",
+    Component: HistoryCard,
+  },
+  {
+    id: "performance-spikes",
+    category: "performance",
+    title: "Spikes",
+    keywords: "performance spikes crash exit slow",
+    Component: SpikesCard,
+  },
+  {
+    id: "performance-data",
+    category: "performance",
+    title: "Performance data",
+    keywords: "performance monitor off disable history retention clear telemetry",
+    Component: DataCard,
   },
 ];
 

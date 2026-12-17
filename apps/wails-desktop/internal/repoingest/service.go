@@ -24,6 +24,7 @@ import (
 
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/telemetry"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -102,10 +103,21 @@ func NewRepoIngestService(d RepoIngestDeps) *RepoIngestService {
 // RegisterIngestJobs adds the sync's job handlers to the queue service. A
 // function, so Wails does not try to bind it to the WebView.
 func RegisterIngestJobs(s *RepoIngestService, w *worker.JobQueueService) {
-	worker.RegisterJobHandler(w, KindList, s.handleCrawlPage)
-	worker.RegisterJobHandler(w, KindLatest, s.handleLatestRefreshPage)
-	worker.RegisterJobHandler(w, KindEnrich, s.handleReadmeEnrichment)
-	worker.RegisterJobHandler(w, KindEmbed, s.handleRepoEmbedding)
+	worker.RegisterJobHandler(w, KindList, markedJob(KindList, s.handleCrawlPage))
+	worker.RegisterJobHandler(w, KindLatest, markedJob(KindLatest, s.handleLatestRefreshPage))
+	worker.RegisterJobHandler(w, KindEnrich, markedJob(KindEnrich, s.handleReadmeEnrichment))
+	worker.RegisterJobHandler(w, KindEmbed, markedJob(KindEmbed, s.handleRepoEmbedding))
+}
+
+// markedJob wraps a job handler so the performance monitor knows it is
+// running: a CPU or memory spike then lists "ingest: <kind>". It returns a
+// closure, a function value that remembers kind and handler.
+func markedJob(kind string, handler worker.JobHandler) worker.JobHandler {
+	return func(ctx context.Context, job worker.QueuedJob) error {
+		// Begin returns the "end" func; defer calls it when the job returns.
+		defer telemetry.Begin("ingest: " + kind)()
+		return handler(ctx, job)
+	}
 }
 
 // ServiceStartup opens the database and wires the event emitter. List this

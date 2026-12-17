@@ -16,6 +16,7 @@ import (
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/embeddings"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/telemetry"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -32,6 +33,8 @@ func init() {
 	application.RegisterEvent[auth.SessionInfo](auth.ChangedEvent)
 	application.RegisterEvent[repoingest.IngestProgress](repoingest.IngestProgressEvent)
 	application.RegisterEvent[embeddings.Progress](embeddings.ProgressEvent)
+	application.RegisterEvent[telemetry.Sample](telemetry.SampleEvent)
+	application.RegisterEvent[telemetry.Spike](telemetry.SpikeEvent)
 }
 
 func main() {
@@ -128,6 +131,24 @@ func main() {
 	// old (or unfinished), otherwise a once-a-day refresh of the latest changes.
 	worker.OnQueueReady(jobs, func() { go repoingest.StartIngestAtLaunch(repos) })
 
+	// Performance monitor: CPU and memory of the app and its WebView every
+	// 2 s, spikes with what was running, unclean exits. Settings → Performance.
+	telemetryMonitor := telemetry.NewMonitor(telemetry.Options{
+		DBPath:       filepath.Join(xdg.StateHome, "Tangerine", "telemetry.db"),
+		SettingsPath: filepath.Join(xdg.ConfigHome, "Tangerine", "telemetry.json"),
+		Log:          logger,
+		OnSample: func(sample telemetry.Sample) {
+			if app := application.Get(); app != nil {
+				app.Event.Emit(telemetry.SampleEvent, sample)
+			}
+		},
+		OnSpike: func(spike telemetry.Spike) {
+			if app := application.Get(); app != nil {
+				app.Event.Emit(telemetry.SpikeEvent, spike)
+			}
+		},
+	})
+
 	app := application.New(application.Options{
 		Name:        "Tangerine",
 		Description: "Tangerine desktop",
@@ -138,6 +159,7 @@ func main() {
 			application.NewService(repos),
 			application.NewService(jobs),
 			application.NewService(embeddings.NewLiteRTService(embeddingModels)),
+			application.NewService(telemetry.NewService(telemetryMonitor)),
 		},
 		// One window: a second launch focuses the first instead.
 		SingleInstance: &application.SingleInstanceOptions{

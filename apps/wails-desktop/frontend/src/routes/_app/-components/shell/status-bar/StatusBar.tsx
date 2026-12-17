@@ -13,6 +13,7 @@ import {
   type Progress as RuntimeProgress,
 } from "@/data-access-layer/embeddings/runtime";
 import { useIngestStatus } from "@/data-access-layer/github/repos";
+import { useTelemetryLive } from "@/data-access-layer/telemetry/telemetry";
 import { queueActivityQueryOptions } from "@/data-access-layer/worker/queue";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -24,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { backgroundTasks, type BackgroundTask } from "./background-tasks";
+import { PerfItem } from "./PerfItem";
 import { QueueControls } from "./QueueControls";
 
 const itemClass =
@@ -42,6 +44,9 @@ function TaskIcon({ task }: { task: BackgroundTask }) {
 }
 
 export function StatusBar() {
+  // The status bar is always mounted, so it owns the one telemetry event
+  // subscription that feeds the readout and Settings → Performance.
+  useTelemetryLive();
   const progress = useRuntimeProgress();
   const { data: stats } = useQuery(queueActivityQueryOptions);
   const { data: status } = useIngestStatus();
@@ -96,14 +101,17 @@ export function StatusBar() {
       ) : (
         <span />
       )}
-      <Link
-        to="/embeddings"
-        search={{ tab: "models" }}
-        className={itemClass}
-        title="Embedding model in use"
-      >
-        {activeModel ? activeModel : "No embedding model"}
-      </Link>
+      <div className="flex items-stretch">
+        <PerfItem itemClass={itemClass} />
+        <Link
+          to="/embeddings"
+          search={{ tab: "models" }}
+          className={itemClass}
+          title="Embedding model in use"
+        >
+          {activeModel ? activeModel : "No embedding model"}
+        </Link>
+      </div>
     </footer>
   );
 }

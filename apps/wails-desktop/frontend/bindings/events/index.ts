@@ -23,3 +23,13 @@ export const EmbeddingsRuntime = "embeddings:runtime";
  */
 export const ReposIngest = "repos:ingest";
 
+/**
+ * Name of the custom event "telemetry:sample".
+ */
+export const TelemetrySample = "telemetry:sample";
+
+/**
+ * Name of the custom event "telemetry:spike".
+ */
+export const TelemetrySpike = "telemetry:spike";
+
