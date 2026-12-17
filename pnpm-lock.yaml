@@ -133,6 +133,9 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.171.0
         version: 1.171.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tigawanna/picker':
+        specifier: ^0.1.1
+        version: 0.1.1
       '@wailsio/runtime':
         specifier: 3.1.0
         version: 3.1.0
@@ -3446,6 +3449,10 @@ packages:
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
+
+  '@tigawanna/picker@0.1.1':
+    resolution: {integrity: sha512-kgOzJgRf1gPmOUO2i5Q6LG66aJ1Z0l4SkEotUKGdzoQPR66flplVAWI+uC6oDCeO+3kTIJXCuWQ6sE/6HGkTbg==}
+    engines: {node: '>=18'}
 
   '@tsrs/darwin-arm64@7.1.0-rc.1':
     resolution: {integrity: sha512-gJ/897Ua83wKmqt0Lw/z4H5rPG7UaxPUG5W8aeKj5cMjHZooBhCjF+16OxU8D+AdAsOOjeOpMZVTQF9PRfAMFA==}
@@ -8656,6 +8663,8 @@ snapshots:
       '@stylexjs/stylex': 0.19.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+
+  '@tigawanna/picker@0.1.1': {}
 
   '@tsrs/darwin-arm64@7.1.0-rc.1':
     optional: true

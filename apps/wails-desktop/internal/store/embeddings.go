@@ -27,8 +27,10 @@ type Document struct {
 	Hash   string
 }
 
-// Document builds repo id's embedding text: name, description, language,
-// topics and README. The hash changes whenever the text does.
+// Document builds repo id's embedding text: the model's document-side task
+// prompt (the query side lives in internal/embeddings), then description,
+// language, topics and README. The repo full name is the document title, which
+// the model weights heavily. The hash changes whenever the text does.
 func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 	row, err := s.q.RepoDocument(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -42,7 +44,9 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 
 	var b strings.Builder
 
+	b.WriteString("title: ")
 	b.WriteString(row.FullName)
+	b.WriteString(" | text:")
 	if row.Description.String != "" {
 		b.WriteString("\n")
 		b.WriteString(row.Description.String)
@@ -88,6 +92,44 @@ func (s *Store) SaveEmbedding(ctx context.Context, id int64, model string, chunk
 		VecF32:      vectorJSON(vector),
 		EmbeddedAt:  now(),
 	})
+}
+
+// SaveRepoEmbeddings replaces every chunk of id's document embedding for
+// model in one transaction. All chunks carry hash, the whole document's, so
+// EmbeddingHash (chunk 0) only reports the text current once every chunk was
+// written; a failure halfway rolls back instead of leaving a half document.
+func (s *Store) SaveRepoEmbeddings(ctx context.Context, id int64, model, hash string, vectors [][]float32) error {
+	if len(vectors) == 0 {
+		return errors.New("store: no embedding chunks")
+	}
+	for i, vector := range vectors {
+		if len(vector) != EmbeddingDims {
+			return fmt.Errorf("store: embedding chunk %d has %d dims, want %d", i, len(vector), EmbeddingDims)
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	q := s.q.WithTx(tx)
+	if err := q.DeleteRepoEmbeddings(ctx, storegen.DeleteRepoEmbeddingsParams{RepoID: id, Model: model}); err != nil {
+		return err
+	}
+	for chunk, vector := range vectors {
+		if err := q.SaveEmbedding(ctx, storegen.SaveEmbeddingParams{
+			RepoID:      id,
+			Model:       model,
+			Chunk:       int64(chunk),
+			ContentHash: hash,
+			VecF32:      vectorJSON(vector),
+			EmbeddedAt:  now(),
+		}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ReposWithoutEmbedding lists the repos with no chunk-0 embedding by model.
@@ -204,8 +246,9 @@ type RelatedRepo struct {
 }
 
 // RelatedRepos returns viewer's starred repos nearest to id by cosine
-// similarity of model's chunk-0 embeddings. It is empty when id has no
-// embedding yet, which is the normal state before the embed job runs.
+// similarity: id's first chunk against every candidate chunk, best one per
+// repo. It is empty when id has no embedding yet, which is the normal state
+// before the embed job runs.
 func (s *Store) RelatedRepos(ctx context.Context, viewer string, id int64, model string, limit int) ([]RelatedRepo, error) {
 	if limit <= 0 {
 		limit = 8
@@ -245,19 +288,28 @@ func (s *Store) RelatedRepos(ctx context.Context, viewer string, id int64, model
 // list, not the whole library.
 const MaxSearchRepos = 50
 
-// SearchedRepo is one semantic-search hit: the repo and how close it sits to
-// the query (1 is identical, 0 is unrelated). Repo.StarredAt is set when the
-// viewer starred it, which is also how the UI tells owned from starred.
+// How a SearchedRepo was found: by meaning (embedding cosine) or by text (the
+// FTS5 fallback). The UI shows a match percentage only for semantic hits.
+const (
+	SearchMatchSemantic = "semantic"
+	SearchMatchText     = "text"
+)
+
+// SearchedRepo is one search hit: the repo, how close it sits to the query (1
+// is identical, 0 is unrelated; only meaningful for semantic hits) and which
+// half of search found it. Repo.StarredAt is set when the viewer starred it,
+// which is also how the UI tells owned from starred.
 type SearchedRepo struct {
 	Repo       ListedRepo `json:"repo"`
 	Similarity float64    `json:"similarity"`
+	Match      string     `json:"match"`
 }
 
 // SearchRepos returns viewer's repos nearest to queryVector by cosine
-// similarity of model's chunk-0 embeddings. rel "" searches owned and starred
-// repos; Owner or Star narrows it. An empty vector list means "nothing can
-// match yet" and comes back empty rather than erroring, because that is the
-// normal state before the first embed job runs.
+// similarity, ranked by each repo's best-matching document chunk. rel ""
+// searches owned and starred repos; Owner or Star narrows it. An empty vector
+// list means "nothing can match yet" and comes back empty rather than
+// erroring, because that is the normal state before the first embed job runs.
 func (s *Store) SearchRepos(ctx context.Context, viewer, model string, rel Relation, queryVector []float32, limit int) ([]SearchedRepo, error) {
 	if len(queryVector) != EmbeddingDims {
 		return nil, fmt.Errorf("store: query vector has %d dims, want %d", len(queryVector), EmbeddingDims)
@@ -292,6 +344,7 @@ func (s *Store) SearchRepos(ctx context.Context, viewer, model string, rel Relat
 				row.PushedAt, row.StarredAt, row.HasReadme, false, false),
 			// Distance 0 is identical, 2 opposite: report similarity in [0, 1].
 			Similarity: math.Max(0, math.Min(1, 1-distance)),
+			Match:      SearchMatchSemantic,
 		})
 	}
 	return out, nil

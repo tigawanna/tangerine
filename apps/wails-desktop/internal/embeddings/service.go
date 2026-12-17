@@ -17,6 +17,8 @@ type EmbeddingRuntime interface {
 	Embed(ctx context.Context, text string) ([]float32, error)
 	// EmbedQuery embeds search-query text: same space, query-side prompt.
 	EmbedQuery(ctx context.Context, text string) ([]float32, error)
+	// ChunkText splits a document into the pieces this runtime can embed.
+	ChunkText(ctx context.Context, text string) []string
 	Status() Progress
 	Close() error
 }

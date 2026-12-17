@@ -117,9 +117,23 @@ func (s *RepoIngestService) Related(id int64, limit int) ([]store.RelatedRepo, e
 	return db.RelatedRepos(ctx, viewer, id, s.d.Embedder.Model(), limit)
 }
 
+// parseSearchRelation validates the UI's relation filter: "" is everything,
+// otherwise one of the two crawled relations.
+func parseSearchRelation(relation string) (store.Relation, error) {
+	rel := store.Relation(relation)
+	if rel != "" && rel != store.Owner && rel != store.Star {
+		return "", fmt.Errorf("repoingest: unknown relation %q", relation)
+	}
+	return rel, nil
+}
+
 // Search embeds a natural-language query on-device and returns the viewer's
 // repos nearest to it, optionally narrowed to one relation ("" searches owned
 // and starred). Local only: no GitHub request, the model runs in this process.
+//
+// When no embedding model is ready, or nothing has been embedded yet, it
+// answers from the full-text index instead of failing: text matching is the
+// fallback, not an error state. Hits say which half found them (Match).
 func (s *RepoIngestService) Search(query string, relation string, limit int) ([]store.SearchedRepo, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -133,9 +147,9 @@ func (s *RepoIngestService) Search(query string, relation string, limit int) ([]
 	if db == nil {
 		return nil, errNoStore
 	}
-	rel := store.Relation(relation)
-	if rel != "" && rel != store.Owner && rel != store.Star {
-		return nil, fmt.Errorf("repoingest: unknown relation %q", relation)
+	rel, err := parseSearchRelation(relation)
+	if err != nil {
+		return nil, err
 	}
 	// The first search also loads the model (seconds), so this is more
 	// generous than the list reads' 10s; one inference after that is quick.
@@ -143,12 +157,48 @@ func (s *RepoIngestService) Search(query string, relation string, limit int) ([]
 	defer cancel()
 	vector, err := s.d.Embedder.EmbedQuery(ctx, query)
 	if errors.Is(err, ErrEmbedderNotReady) {
-		return nil, errors.New("no embedding model is ready yet: download one on the Embeddings page")
+		return db.SearchReposText(ctx, viewer, rel, query, limit)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return db.SearchRepos(ctx, viewer, s.d.Embedder.Model(), rel, vector, limit)
+	hits, err := db.SearchRepos(ctx, viewer, s.d.Embedder.Model(), rel, vector, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(hits) == 0 {
+		// The model ran but no repo has a vector yet (or none is close):
+		// a text match is still a useful answer.
+		return db.SearchReposText(ctx, viewer, rel, query, limit)
+	}
+	return hits, nil
+}
+
+// SearchText is the fast, model-free half of search: it matches the query
+// against the local full-text index (name, description, language, topics,
+// README) and returns ranked hits immediately. The UI shows these first and
+// swaps in Search's semantic hits when they arrive; with no embedding model
+// ready they are the whole answer. Same relation filter as Search.
+func (s *RepoIngestService) SearchText(query string, relation string, limit int) ([]store.SearchedRepo, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []store.SearchedRepo{}, nil
+	}
+	viewer := s.d.Viewer()
+	if viewer == "" {
+		return nil, ErrSignedOut
+	}
+	db := s.db.Load()
+	if db == nil {
+		return nil, errNoStore
+	}
+	rel, err := parseSearchRelation(relation)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return db.SearchReposText(ctx, viewer, rel, query, limit)
 }
 
 // EmbedMissing queues an embed job for every stored repo without a vector

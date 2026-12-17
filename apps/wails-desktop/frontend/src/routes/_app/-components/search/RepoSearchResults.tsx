@@ -18,9 +18,10 @@ type RepoSearchResultsProps = {
 };
 
 /**
- * Ranked semantic-search hits, shared by the global palette, the Stars page
- * and the embeddings Search tab. Each row is the same RepoListItem as the
- * normal lists, with the match score on the right.
+ * Ranked search hits, shared by the global palette, the Stars page and the
+ * embeddings Search tab: semantic when the model has answered, text matches
+ * while it runs (or when it cannot). Each row is the same RepoListItem as the
+ * normal lists, with the match score on the right for semantic hits.
  */
 export function RepoSearchResults({
   hits,
@@ -67,14 +68,15 @@ export function RepoSearchResults({
       role="listbox"
       aria-label="Search results"
       aria-busy={isFetching}
-      className={cn("flex flex-col transition-opacity", isFetching && "opacity-60", className)}
+      className={cn("flex flex-col", className)}
       data-test="repo-search-results"
     >
       {hits.map((hit, index) => (
         <li key={hit.repo.id} role="option" aria-selected={index === activeIndex}>
           <RepoListItem
             repo={hit.repo}
-            similarity={hit.similarity}
+            // Text hits have no cosine score: a percentage would be made up.
+            similarity={hit.match === "semantic" ? hit.similarity : undefined}
             active={index === activeIndex}
             onMouseMove={() => onActiveIndexChange?.(index)}
             onOpenDetails={() => onSelect(hit)}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,8 +24,8 @@ func TestOpenMigratesOnce(t *testing.T) {
 			`SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1`).Scan(&gooseVersion); err != nil {
 			t.Fatal(err)
 		}
-		if gooseVersion != 1 {
-			t.Fatalf("goose version = %d, want 1", gooseVersion)
+		if gooseVersion != 2 {
+			t.Fatalf("goose version = %d, want 2", gooseVersion)
 		}
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
@@ -443,6 +444,260 @@ func TestSearchRepos(t *testing.T) {
 	}
 	if _, err := db.SearchRepos(ctx, viewer, "model", "", []float32{1}, 10); err == nil {
 		t.Fatal("short query vector should fail")
+	}
+}
+
+// Document is the model's document-side input: a title/text prompt wrapping
+// the repo's facts and README, and its hash covers all of it.
+func TestDocumentIncludesPrompt(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	description := "E-commerce checkout"
+	language := "Go"
+	if _, err := db.SaveIngestPage(ctx, "u1", Owner, "r1", 1, []Listed{
+		{Repo: github.Repo{
+			ID: 1, FullName: "acme/storefront", Name: "storefront",
+			Owner: github.Owner{Login: "acme"}, HTMLURL: "https://github.com/acme/storefront",
+			Description: &description, Language: &language, Topics: []string{"payments"},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := db.Document(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"title: acme/storefront | text:",
+		"E-commerce checkout",
+		"Language: Go",
+		"Topics: payments",
+	} {
+		if !strings.Contains(doc.Text, want) {
+			t.Fatalf("text = %q, want it to contain %q", doc.Text, want)
+		}
+	}
+
+	// Any fact change changes the hash, so the embed job re-runs.
+	if err := db.UpdateRepoMeta(ctx, "acme/storefront", "New description", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := db.Document(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Hash == doc.Hash {
+		t.Fatal("hash did not change with the description")
+	}
+}
+
+// A repo embedded as several chunks is ranked by its best chunk and listed
+// once, not once per chunk.
+func TestSearchReposUsesBestChunk(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	if _, err := db.SaveIngestPage(ctx, viewer, Owner, "r1", 1, []Listed{
+		{Repo: github.Repo{ID: 1, FullName: "o/one", Owner: github.Owner{Login: "o"}}},
+		{Repo: github.Repo{ID: 2, FullName: "o/two", Owner: github.Owner{Login: "o"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	query := make([]float32, EmbeddingDims)
+	query[0] = 1
+	orthogonal := make([]float32, EmbeddingDims)
+	orthogonal[1] = 1
+
+	// Repo 1 only has a bad chunk; repo 2's second chunk is a perfect match.
+	if err := db.SaveEmbedding(ctx, 1, "model", 0, "h", orthogonal); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveEmbedding(ctx, 2, "model", 0, "h", orthogonal); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveEmbedding(ctx, 2, "model", 1, "h", query); err != nil {
+		t.Fatal(err)
+	}
+
+	hits, err := db.SearchRepos(ctx, viewer, "model", "", query, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 || hits[0].Repo.ID != 2 || hits[1].Repo.ID != 1 {
+		t.Fatalf("hits = %+v, want repo 2 (best chunk) then 1", hits)
+	}
+	if hits[0].Similarity < 0.99 {
+		t.Fatalf("repo 2 similarity = %v, want its best chunk's 1", hits[0].Similarity)
+	}
+}
+
+// SaveRepoEmbeddings replaces the whole chunk set atomically: a shorter
+// document drops old chunks, and a bad vector writes nothing.
+func TestSaveRepoEmbeddings(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if _, err := db.SaveIngestPage(ctx, "u1", Owner, "r1", 1, []Listed{
+		{Repo: github.Repo{ID: 1, FullName: "o/one", Owner: github.Owner{Login: "o"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	vec := func(seed float32) []float32 {
+		v := make([]float32, EmbeddingDims)
+		v[0] = seed
+		return v
+	}
+	if err := db.SaveRepoEmbeddings(ctx, 1, "model", "hash-a", [][]float32{vec(1), vec(2), vec(3)}); err != nil {
+		t.Fatal(err)
+	}
+	count := func() (n int, hash string) {
+		if err := db.DB().QueryRow(`SELECT count(*), max(content_hash) FROM repo_embeddings WHERE repo_id = 1`).Scan(&n, &hash); err != nil {
+			t.Fatal(err)
+		}
+		return n, hash
+	}
+	if n, hash := count(); n != 3 || hash != "hash-a" {
+		t.Fatalf("after 3 chunks: %d rows, hash %q", n, hash)
+	}
+
+	if err := db.SaveRepoEmbeddings(ctx, 1, "model", "hash-b", [][]float32{vec(4)}); err != nil {
+		t.Fatal(err)
+	}
+	if n, hash := count(); n != 1 || hash != "hash-b" {
+		t.Fatalf("after 1 chunk: %d rows, hash %q; want the old chunks gone", n, hash)
+	}
+
+	// A short vector fails before the transaction starts: the good row stays.
+	if err := db.SaveRepoEmbeddings(ctx, 1, "model", "hash-c", [][]float32{{1}}); err == nil {
+		t.Fatal("short vector should fail")
+	}
+	if n, hash := count(); n != 1 || hash != "hash-b" {
+		t.Fatalf("after failed save: %d rows, hash %q; want unchanged", n, hash)
+	}
+}
+
+// ftsQuery quotes every word: FTS5 operators stay literal, and each term is a
+// prefix while the user is still typing.
+func TestFTSQuery(t *testing.T) {
+	cases := map[string]string{
+		"e commerce":   `"e"* OR "commerce"*`,
+		"rust AND web": `"rust"* OR "AND"* OR "web"*`,
+		"  --  ":       "",
+		"":             "",
+	}
+	for input, want := range cases {
+		if got := ftsQuery(input); got != want {
+			t.Errorf("ftsQuery(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+// SearchReposText answers from the FTS index alone (no embedding model),
+// matches name/description/README text by prefix, honours the relation filter,
+// and stays in step with later README and metadata writes.
+func TestSearchReposText(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const viewer = "u1"
+	desc := func(text string) *string { return &text }
+	goLang := "Go"
+	starredAt := time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := db.SaveIngestPage(ctx, viewer, Owner, "r1", 1, []Listed{
+		{Repo: github.Repo{
+			ID: 1, FullName: "acme/storefront", Name: "storefront",
+			Owner: github.Owner{Login: "acme"}, HTMLURL: "https://github.com/acme/storefront",
+			Description: desc("E-commerce checkout"), Language: &goLang, Topics: []string{"payments"},
+		}},
+		{Repo: github.Repo{
+			ID: 2, FullName: "acme/api", Name: "api",
+			Owner: github.Owner{Login: "acme"}, HTMLURL: "https://github.com/acme/api",
+			Description: desc("HTTP API"),
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveIngestPage(ctx, viewer, Star, "r2", 1, []Listed{
+		{Repo: github.Repo{
+			ID: 3, FullName: "other/market", Name: "market",
+			Owner: github.Owner{Login: "other"}, HTMLURL: "https://github.com/other/market",
+			Description: desc("Marketplace"),
+		}, StarredAt: &starredAt},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The README is written after the repo row: the update trigger must index it.
+	if err := db.SaveReadme(ctx, 1, github.Readme{Text: "Stripe integration for carts", ETag: "e"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name     string
+		relation Relation
+		query    string
+		want     []int64
+	}{
+		{name: "description", relation: "", query: "commerce", want: []int64{1}},
+		{name: "readme", relation: "", query: "stripe", want: []int64{1}},
+		{name: "prefix while typing", relation: "", query: "storef", want: []int64{1}},
+		{name: "owned only", relation: Owner, query: "marketplace", want: nil},
+		{name: "starred only", relation: Star, query: "marketplace", want: []int64{3}},
+		{name: "punctuation only", relation: "", query: "!!!", want: nil},
+		{name: "no words", relation: "", query: "", want: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hits, err := db.SearchReposText(ctx, viewer, tc.relation, tc.query, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := make([]int64, 0, len(hits))
+			for _, hit := range hits {
+				ids = append(ids, hit.Repo.ID)
+				if hit.Match != SearchMatchText {
+					t.Fatalf("match = %q, want %q", hit.Match, SearchMatchText)
+				}
+			}
+			if len(ids) != len(tc.want) {
+				t.Fatalf("hits = %v, want %v", ids, tc.want)
+			}
+			for i := range tc.want {
+				if ids[i] != tc.want[i] {
+					t.Fatalf("hits = %v, want %v", ids, tc.want)
+				}
+			}
+		})
+	}
+
+	// Another viewer has no links, so nothing matches for them.
+	if hits, err := db.SearchReposText(ctx, "u2", "", "commerce", 10); err != nil || len(hits) != 0 {
+		t.Fatalf("other viewer = %+v, %v; want empty", hits, err)
+	}
+
+	// Editing metadata reindexes through the update trigger.
+	if err := db.UpdateRepoMeta(ctx, "acme/api", "GraphQL gateway", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if hits, err := db.SearchReposText(ctx, viewer, "", "graphql", 10); err != nil || len(hits) != 1 || hits[0].Repo.ID != 2 {
+		t.Fatalf("after edit = %+v, %v; want acme/api", hits, err)
 	}
 }
 

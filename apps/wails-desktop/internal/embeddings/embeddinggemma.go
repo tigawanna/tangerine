@@ -25,7 +25,11 @@ const (
 	// EmbeddingGemmaModelName keys this model family's vectors in the store.
 	// The 270m, 440m and 740m bundles share the same text tower, so they share
 	// this key; EmbeddingGemma 1 is a different space and would need its own.
-	EmbeddingGemmaModelName = "embeddinggemma-2"
+	// The suffix versions the document representation, not the weights: v2
+	// adds the document prompt and chunked documents, and vectors from two
+	// representations are not comparable, so search reads only the current
+	// one (the Embeddings page can purge the older sets).
+	EmbeddingGemmaModelName = "embeddinggemma-2-v2"
 	// DefaultEmbeddingGemmaSequenceLength is the text encoder signature used
 	// when none is configured. The bundle also has 128, 256, 1024, 2048 and
 	// 8192; cost grows with the length, so 512 embeds a README-sized document

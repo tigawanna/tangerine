@@ -55,7 +55,7 @@ queryClient.getQueryCache().subscribe((event) => {
 // Ctrl+Shift+E picks one element, Ctrl+Shift+L multi-selects.
 // Never bundled into a production build.
 if (import.meta.env.DEV) {
-  void import("@/dev/selector-x-ray").then(({ installSelectorXRay }) => installSelectorXRay());
+  void import("@tigawanna/picker/dev").then(({ installPickerHotkeys }) => installPickerHotkeys());
 }
 
 const rootElement = document.getElementById("root");

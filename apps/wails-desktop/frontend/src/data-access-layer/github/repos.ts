@@ -276,3 +276,23 @@ export function searchReposQueryOptions(query: string, relation: SearchRelation,
 export function useSearchRepos(query: string, relation: SearchRelation, limit = 20) {
   return useQuery(searchReposQueryOptions(query, relation, limit));
 }
+
+/**
+ * The fast half of search: the local full-text index (name, description,
+ * topics, README), no embedding model involved. The UI shows these hits first
+ * and replaces them with the semantic ones when they arrive; without a model
+ * they are the answer. Same empty-query and keep-previous rules as above.
+ */
+export function searchReposTextQueryOptions(query: string, relation: SearchRelation, limit = 20) {
+  return queryOptions({
+    queryKey: ["repos", "search-text", query, relation, limit],
+    queryFn: () => RepoIngestService.SearchText(query, relation, limit),
+    enabled: query.trim().length > 0,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useSearchReposText(query: string, relation: SearchRelation, limit = 20) {
+  return useQuery(searchReposTextQueryOptions(query, relation, limit));
+}

@@ -239,14 +239,22 @@ func (s *RepoIngestService) handleRepoEmbedding(ctx context.Context, job worker.
 	} else if hash == doc.Hash {
 		return nil // text unchanged since the last embedding
 	}
-	vector, err := s.d.Embedder.Embed(ctx, doc.Text)
-	if errors.Is(err, ErrEmbedderNotReady) {
-		return nil
+	// One vector per chunk the model can hold, so the whole README is indexed.
+	// All of them are computed before anything is written: a failure halfway
+	// must not leave a document that looks current because chunk 0 landed.
+	chunks := s.d.Embedder.ChunkText(ctx, doc.Text)
+	vectors := make([][]float32, 0, len(chunks))
+	for _, chunk := range chunks {
+		vector, err := s.d.Embedder.Embed(ctx, chunk)
+		if errors.Is(err, ErrEmbedderNotReady) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		vectors = append(vectors, vector)
 	}
-	if err != nil {
-		return err
-	}
-	if err := db.SaveEmbedding(ctx, j.RepoID, model, 0, doc.Hash, vector); err != nil {
+	if err := db.SaveRepoEmbeddings(ctx, j.RepoID, model, doc.Hash, vectors); err != nil {
 		return err
 	}
 	s.emitProgress("embedded", false)

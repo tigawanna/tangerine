@@ -1,11 +1,7 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SearchPending } from "@/components/search-pending";
-import {
-  type SearchRelation,
-  type SearchedRepo,
-  useSearchRepos,
-} from "@/data-access-layer/github/repos";
+import type { SearchRelation, SearchedRepo } from "@/data-access-layer/github/repos";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -13,7 +9,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { RelationFilter } from "./RelationFilter";
 import { RepoSearchResults } from "./RepoSearchResults";
 import { repoDetailTarget } from "./repo-detail-target";
-import { useDebouncedValue } from "./use-debounced-value";
+import { useRepoSearch } from "./use-repo-search";
 
 /** Ctrl+K everywhere except macOS, where the shell reports the Cmd glyph. */
 function shortcutLabel(): string {
@@ -30,13 +26,13 @@ export function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [relation, setRelation] = useState<SearchRelation>("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const debouncedQuery = useDebouncedValue(query, 300);
-  const results = useSearchRepos(debouncedQuery, relation);
-  const hits = results.data ?? [];
+  // Text hits first, semantic ones when the model is done; the hook keeps one
+  // stable list in between and says when it is refining it.
+  const { hits, debouncedQuery, busy, isPending, isFetching, error } = useRepoSearch(
+    query,
+    relation,
+  );
   const navigate = useNavigate();
-  // Keep the previous hits on screen while the next query embeds: the spinner
-  // is what tells the user those hits are not the latest yet.
-  const pending = query.trim() !== "" && (query !== debouncedQuery || results.isFetching);
 
   useHotkeys([{ hotkey: "Mod+K", callback: () => setOpen(true) }], {
     ignoreDefaultPrevented: true,
@@ -109,13 +105,13 @@ export function GlobalSearch() {
               data-test="global-search-input"
             />
             <RelationFilter value={relation} onChange={setRelation} testId="global-search-filter" />
-            <SearchPending active={pending} />
+            <SearchPending active={busy} />
           </div>
           <RepoSearchResults
             hits={hits}
-            isPending={results.isPending}
-            isFetching={results.isFetching}
-            error={results.error ? String(results.error) : null}
+            isPending={isPending}
+            isFetching={isFetching}
+            error={error}
             query={query}
             activeIndex={activeIndex}
             onActiveIndexChange={setActiveIndex}

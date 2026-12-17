@@ -108,6 +108,10 @@ func (e *fakeEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
 	return e.Embed(context.Background(), "")
 }
 
+func (e *fakeEmbedder) ChunkText(_ context.Context, text string) []string {
+	return []string{text}
+}
+
 // queue runs jobs in order, honouring dedup keys, in place of worker.JobQueueService.
 type queue struct {
 	jobs []worker.QueuedJob
@@ -248,6 +252,55 @@ func TestStubEmbedderStoresFixedVector(t *testing.T) {
 	}
 	if hash, err := db.EmbeddingHash(ctx, 1, "stub"); err != nil || hash == "" {
 		t.Fatalf("stored embedding hash = %q, %v", hash, err)
+	}
+}
+
+// chunkingEmbedder is fakeEmbedder with a fixed number of chunks per document.
+type chunkingEmbedder struct {
+	fakeEmbedder
+	chunks int
+}
+
+func (e *chunkingEmbedder) ChunkText(_ context.Context, text string) []string {
+	out := make([]string, e.chunks)
+	for i := range out {
+		out[i] = fmt.Sprintf("%s#%d", text, i)
+	}
+	return out
+}
+
+// One document is stored as one row per chunk, all sharing its hash.
+func TestEmbeddingStoresOneRowPerChunk(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.StartIngestRun(ctx, "u1", store.Star, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveIngestPage(ctx, "u1", store.Star, "r1", 1, []store.Listed{{Repo: github.Repo{ID: 1, FullName: "o/a", Owner: github.Owner{Login: "o"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	embedder := &chunkingEmbedder{chunks: 3}
+	svc := NewRepoIngestService(RepoIngestDeps{
+		Store: db, Embedder: embedder, Viewer: func() string { return "u1" },
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err := svc.handleRepoEmbedding(ctx, worker.QueuedJob{Kind: KindEmbed, Payload: json.RawMessage(`{"repoId":1}`)}); err != nil {
+		t.Fatalf("chunked embed: %v", err)
+	}
+	var rows int
+	var hash string
+	if err := db.DB().QueryRow(`SELECT count(*), max(content_hash) FROM repo_embeddings WHERE repo_id = 1`).Scan(&rows, &hash); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 3 || hash == "" {
+		t.Fatalf("stored %d chunks, hash %q; want 3 with the document hash", rows, hash)
+	}
+	if got, err := db.EmbeddingHash(ctx, 1, "fake"); err != nil || got != hash {
+		t.Fatalf("chunk 0 hash = %q, %v; want %q", got, err, hash)
 	}
 }
 

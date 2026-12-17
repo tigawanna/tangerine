@@ -90,9 +90,24 @@ export function Related(id: number, limit: number): $CancellablePromise<store$0.
  * Search embeds a natural-language query on-device and returns the viewer's
  * repos nearest to it, optionally narrowed to one relation ("" searches owned
  * and starred). Local only: no GitHub request, the model runs in this process.
+ * 
+ * When no embedding model is ready, or nothing has been embedded yet, it
+ * answers from the full-text index instead of failing: text matching is the
+ * fallback, not an error state. Hits say which half found them (Match).
  */
 export function Search(query: string, relation: string, limit: number): $CancellablePromise<store$0.SearchedRepo[] | null> {
     return $Call.ByID(3783332109, query, relation, limit);
+}
+
+/**
+ * SearchText is the fast, model-free half of search: it matches the query
+ * against the local full-text index (name, description, language, topics,
+ * README) and returns ranked hits immediately. The UI shows these first and
+ * swaps in Search's semantic hits when they arrive; with no embedding model
+ * ready they are the whole answer. Same relation filter as Search.
+ */
+export function SearchText(query: string, relation: string, limit: number): $CancellablePromise<store$0.SearchedRepo[] | null> {
+    return $Call.ByID(4140844790, query, relation, limit);
 }
 
 /**

@@ -182,6 +182,13 @@ func (r *LiteRTRuntime) EmbedQuery(ctx context.Context, text string) ([]float32,
 	return r.Embed(ctx, text)
 }
 
+// ChunkText is a no-op for a plain .tflite model: without a tokenizer there is
+// no way to know its context length, so the model gets the whole text and
+// handles it (or truncates it) itself.
+func (r *LiteRTRuntime) ChunkText(_ context.Context, text string) []string {
+	return []string{text}
+}
+
 // Close releases the compiled model. It is safe to call more than once.
 func (r *LiteRTRuntime) Close() error {
 	r.mu.Lock()

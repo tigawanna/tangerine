@@ -63,3 +63,11 @@ type RepoLink struct {
 	StarredAt sql.NullString
 	RunID     string
 }
+
+type RepoSearch struct {
+	FullName    string
+	Description string
+	Language    string
+	Topics      string
+	Readme      string
+}

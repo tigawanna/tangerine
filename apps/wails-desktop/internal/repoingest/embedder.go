@@ -9,9 +9,10 @@ import (
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
 )
 
-// Embedder turns a repo document into a vector of store.EmbeddingDims floats.
-// The real one (EmbeddingGemma or similar) is a separate service still to
-// be written; pass it to NewRepoIngestService in place of StubEmbedder.
+// Embedder turns a repo document into vectors of store.EmbeddingDims floats,
+// one per chunk the model can hold. The real one (EmbeddingGemma or similar)
+// lives in internal/embeddings; pass it to NewRepoIngestService in place of
+// StubEmbedder.
 type Embedder interface {
 	// Model names the model; embeddings are stored per model, so changing
 	// it re-embeds everything without touching the repos table.
@@ -21,6 +22,10 @@ type Embedder interface {
 	// prompt, a document prompt) apply the query side here; plain models
 	// simply embed the text.
 	EmbedQuery(ctx context.Context, text string) ([]float32, error)
+	// ChunkText splits a document into the pieces this model can embed, in
+	// order. A model with a token limit returns several so a long README is
+	// indexed past its first window; one without returns the text as is.
+	ChunkText(ctx context.Context, text string) []string
 }
 
 // ErrEmbedderNotReady, from Embed, skips the repo without failing the job.
@@ -62,4 +67,10 @@ func (StubEmbedder) Embed(_ context.Context, text string) ([]float32, error) {
 // query is hashed exactly like a document.
 func (e StubEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
 	return e.Embed(ctx, text)
+}
+
+// ChunkText implements Embedder: the stub has no token limit, so the whole
+// document is one chunk.
+func (StubEmbedder) ChunkText(_ context.Context, text string) []string {
+	return []string{text}
 }

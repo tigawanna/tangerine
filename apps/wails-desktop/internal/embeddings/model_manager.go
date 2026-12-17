@@ -349,6 +349,16 @@ func (m *EmbeddingModelManager) EmbedQuery(ctx context.Context, text string) ([]
 	return runtime.EmbedQuery(ctx, text)
 }
 
+// ChunkText delegates to the active runtime: only a runtime that knows its
+// tokenizer and context length can split a document usefully.
+func (m *EmbeddingModelManager) ChunkText(ctx context.Context, text string) []string {
+	runtime := m.activeRuntime()
+	if runtime == nil {
+		return []string{text}
+	}
+	return runtime.ChunkText(ctx, text)
+}
+
 // Model names the active embedding space in the store ("" when unknown).
 func (m *EmbeddingModelManager) Model() string {
 	m.mu.Lock()
