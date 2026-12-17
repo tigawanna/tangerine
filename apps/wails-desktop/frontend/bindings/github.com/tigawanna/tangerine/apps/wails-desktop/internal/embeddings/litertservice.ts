@@ -33,6 +33,14 @@ export function CancelDownload(): $CancellablePromise<void> {
 }
 
 /**
+ * CoolDown reports whether background embedding rests between embeds so the
+ * CPU stays cool (on by default).
+ */
+export function CoolDown(): $CancellablePromise<boolean> {
+    return $Call.ByID(3954890468);
+}
+
+/**
  * DeleteModel removes a downloaded model from the shared models folder, for
  * every app that uses it (the settings page warns first, from SharedWith).
  */
@@ -98,6 +106,13 @@ export function RevealModel(id: string): $CancellablePromise<void> {
  */
 export function SelectModel(id: string): $CancellablePromise<void> {
     return $Call.ByID(2898161894, id);
+}
+
+/**
+ * SetCoolDown turns the rests on or off and remembers the choice.
+ */
+export function SetCoolDown(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3214501610, on);
 }
 
 /**

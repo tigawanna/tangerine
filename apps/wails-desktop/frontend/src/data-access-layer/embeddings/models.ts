@@ -73,3 +73,23 @@ export function revealEmbeddingModel(id: string) {
 export function cancelModelDownload() {
   return LiteRTService.CancelDownload();
 }
+
+/** Whether background embedding rests between embeds to keep the CPU cool. */
+export const embeddingCoolDownQueryOptions = queryOptions({
+  queryKey: ["embeddings", "cool-down"],
+  queryFn: () => LiteRTService.CoolDown(),
+});
+
+export function useEmbeddingCoolDown() {
+  return useQuery(embeddingCoolDownQueryOptions);
+}
+
+/** Turns the rests on or off; Go saves the choice and applies it at once. */
+export function useSetEmbeddingCoolDown() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => LiteRTService.SetCoolDown(on),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: embeddingCoolDownQueryOptions.queryKey }),
+  });
+}

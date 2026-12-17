@@ -245,7 +245,18 @@ func (s *RepoIngestService) handleRepoEmbedding(ctx context.Context, job worker.
 	chunks := s.d.Embedder.ChunkText(ctx, doc.Text)
 	vectors := make([][]float32, 0, len(chunks))
 	for _, chunk := range chunks {
+		// With cool-down on, wait out the rest after the previous embed (this
+		// job's or another's: the pacer is shared), then report this one.
+		if s.d.Pacer != nil {
+			if err := s.d.Pacer.Wait(ctx); err != nil {
+				return err
+			}
+		}
+		started := time.Now()
 		vector, err := s.d.Embedder.Embed(ctx, chunk)
+		if s.d.Pacer != nil {
+			s.d.Pacer.Done(time.Since(started))
+		}
 		if errors.Is(err, ErrEmbedderNotReady) {
 			return nil
 		}

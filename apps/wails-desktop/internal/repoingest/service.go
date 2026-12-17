@@ -64,10 +64,13 @@ type RepoIngestDeps struct {
 	Store     *store.Store
 	GitHub    *github.Client
 	Embedder  Embedder
-	Enqueue   JobEnqueuer
-	Stats     func(ctx context.Context) (worker.Stats, error)
-	Viewer    ViewerIDSource
-	Log       *slog.Logger
+	// Pacer spaces out background embeds so the CPU gets rests between them
+	// (embeddings.Pacer). Nil embeds back to back.
+	Pacer   Pacer
+	Enqueue JobEnqueuer
+	Stats   func(ctx context.Context) (worker.Stats, error)
+	Viewer  ViewerIDSource
+	Log     *slog.Logger
 	// Emit sends IngestProgressEvent; nil until the app starts.
 	EmitProgress func(IngestProgress)
 }

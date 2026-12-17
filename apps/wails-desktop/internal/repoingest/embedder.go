@@ -5,9 +5,19 @@ import (
 	"crypto/sha256"
 	"errors"
 	"math"
+	"time"
 
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store"
 )
+
+// Pacer is what the embed job needs from embeddings.Pacer: wait out the rest
+// before an embed, report how long it took after. An interface, so tests can
+// run without one; Go interfaces are implicit, so *embeddings.Pacer
+// satisfies it without saying so.
+type Pacer interface {
+	Wait(ctx context.Context) error
+	Done(busy time.Duration)
+}
 
 // Embedder turns a repo document into vectors of store.EmbeddingDims floats,
 // one per chunk the model can hold. The real one (EmbeddingGemma or similar)

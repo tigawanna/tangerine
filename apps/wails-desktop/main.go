@@ -110,10 +110,14 @@ func main() {
 		embedder = embeddingModels
 	}
 
+	// Rests between background embeds so a local model doesn't hold the CPU
+	// at full load; the user can turn it off on the Embeddings page.
+	embeddingPacer := embeddings.NewPacer(filepath.Join(xdg.ConfigHome, "Tangerine", "embeddings-indexer.json"))
 	repos := repoingest.NewRepoIngestService(repoingest.RepoIngestDeps{
 		StorePath: filepath.Join(dataDir, "tangerine.db"),
 		GitHub:    gh,
 		Embedder:  embedder,
+		Pacer:     embeddingPacer,
 		Enqueue: func(ctx context.Context, kind string, payload any, opts ...worker.Option) error {
 			return worker.Enqueue(ctx, jobs, kind, payload, opts...)
 		},
@@ -158,7 +162,7 @@ func main() {
 			// Before jobs: the store opens before handlers run, closes after.
 			application.NewService(repos),
 			application.NewService(jobs),
-			application.NewService(embeddings.NewLiteRTService(embeddingModels)),
+			application.NewService(embeddings.NewLiteRTService(embeddingModels, embeddingPacer)),
 			application.NewService(telemetry.NewService(telemetryMonitor)),
 		},
 		// One window: a second launch focuses the first instead.

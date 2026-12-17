@@ -29,12 +29,21 @@ type EmbeddingRuntime interface {
 // method of a registered service, so the wrapper is what limits the surface.
 type LiteRTService struct {
 	models *EmbeddingModelManager
+	pacer  *Pacer
 }
 
-// NewLiteRTService wraps the model manager for application.NewService.
-func NewLiteRTService(models *EmbeddingModelManager) *LiteRTService {
-	return &LiteRTService{models: models}
+// NewLiteRTService wraps the model manager and the embedding pacer for
+// application.NewService.
+func NewLiteRTService(models *EmbeddingModelManager, pacer *Pacer) *LiteRTService {
+	return &LiteRTService{models: models, pacer: pacer}
 }
+
+// CoolDown reports whether background embedding rests between embeds so the
+// CPU stays cool (on by default).
+func (s *LiteRTService) CoolDown() bool { return s.pacer.CoolDown() }
+
+// SetCoolDown turns the rests on or off and remembers the choice.
+func (s *LiteRTService) SetCoolDown(on bool) error { return s.pacer.SetCoolDown(on) }
 
 // Status reports the latest download or preparation progress. The UI calls
 // it when it opens, to catch work that started before it subscribed.

@@ -11,6 +11,7 @@ import { useRuntimeProgress } from "@/data-access-layer/embeddings/runtime";
 import { useEmbedMissing } from "@/data-access-layer/embeddings/vectors";
 import { Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { CoolDownSwitch } from "./models/CoolDownSwitch";
 import { ModelCard } from "./models/ModelCard";
 
 /**
@@ -76,6 +77,8 @@ export function ModelCatalogSection() {
           </Button>
         ) : null}
       </div>
+
+      <CoolDownSwitch />
 
       {downloading ? (
         <div className="flex flex-col gap-1 rounded-lg border border-base-content/10 p-3">
