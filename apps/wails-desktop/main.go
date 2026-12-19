@@ -8,14 +8,18 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 
 	"github.com/adrg/xdg"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/buildinfo"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/embeddings"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/github"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/releases"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/reveal"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/telemetry"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -94,7 +98,14 @@ func main() {
 	embeddings.AdoptModels(modelsDir, []string{filepath.Join(xdg.CacheHome, "Tangerine", "embeddings")}, func(format string, args ...any) {
 		logger.Info(fmt.Sprintf(format, args...))
 	})
+	// The pacer holds the user's Settings → AI / Embeddings choices (local AI
+	// and embedding on/off, cool-down, cores) and rests between background
+	// embeds so a local model doesn't hold the CPU at full load. The model
+	// manager reads the core mode from it to open the model with the right
+	// thread count.
+	embeddingPacer := embeddings.NewPacer(filepath.Join(xdg.ConfigHome, "Tangerine", "embeddings-indexer.json"))
 	embeddingModels := embeddings.NewEmbeddingModelManager(embeddings.EmbeddingModelManagerOptions{
+		Threads:         embeddings.ThreadsFor(embeddingPacer.Settings().Cores),
 		Catalog:         catalog,
 		ModelsDir:       modelsDir,
 		AppName:         "Tangerine",
@@ -110,9 +121,6 @@ func main() {
 		embedder = embeddingModels
 	}
 
-	// Rests between background embeds so a local model doesn't hold the CPU
-	// at full load; the user can turn it off on the Embeddings page.
-	embeddingPacer := embeddings.NewPacer(filepath.Join(xdg.ConfigHome, "Tangerine", "embeddings-indexer.json"))
 	repos := repoingest.NewRepoIngestService(repoingest.RepoIngestDeps{
 		StorePath: filepath.Join(dataDir, "tangerine.db"),
 		GitHub:    gh,
@@ -131,6 +139,12 @@ func main() {
 		Log: logger,
 	})
 	repoingest.RegisterIngestJobs(repos, jobs)
+	// Switching embedding back on queues every repo left without a vector.
+	embeddingPacer.OnActivate(func() {
+		if _, err := repos.EmbedMissing(); err != nil {
+			logger.Warn("queue missing embeddings", "error", err)
+		}
+	})
 	// Once the queue is consuming: a full crawl if the last one is over a week
 	// old (or unfinished), otherwise a once-a-day refresh of the latest changes.
 	worker.OnQueueReady(jobs, func() { go repoingest.StartIngestAtLaunch(repos) })
@@ -164,6 +178,17 @@ func main() {
 			application.NewService(jobs),
 			application.NewService(embeddings.NewLiteRTService(embeddingModels, embeddingPacer)),
 			application.NewService(telemetry.NewService(telemetryMonitor)),
+			// Versions for the status bar and Settings → About. Tangerine has
+			// no in-place updater yet, so a newer or earlier version is
+			// downloaded into ~/Downloads/Tangerine/<version>/ instead.
+			application.NewService(releases.NewReleasesService(releases.Options{
+				Repository:     "tigawanna/tangerine",
+				TagPrefix:      "desktop-v",
+				CurrentVersion: buildinfo.Version,
+				MatchAsset:     releases.AssetMatcher("tangerine", goruntime.GOOS, goruntime.GOARCH),
+				DownloadDir:    filepath.Join(xdg.UserDirs.Download, buildinfo.Name),
+				Reveal:         reveal.Path,
+			})),
 		},
 		// One window: a second launch focuses the first instead.
 		SingleInstance: &application.SingleInstanceOptions{

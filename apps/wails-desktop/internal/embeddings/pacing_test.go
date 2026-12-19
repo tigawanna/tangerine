@@ -25,13 +25,16 @@ func TestPacerRestsAfterAnEmbedAndCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("rested %v, want about 200ms or more", waited)
 	}
 
-	if err := p.SetCoolDown(false); err != nil {
+	off := p.Settings()
+	off.CoolDown = false
+	if err := p.SetSettings(off); err != nil {
 		t.Fatal(err)
 	}
 	p.Done(time.Second)
 	started = time.Now()
 	_ = p.Wait(context.Background())
-	if waited := time.Since(started); waited > 50*time.Millisecond {
+	// The machine running the test may be busy, which adds automatic rests.
+	if waited := time.Since(started); waited > 50*time.Millisecond && !p.Throttled() {
 		t.Fatalf("rested %v with cool-down off", waited)
 	}
 	if NewPacer(path).CoolDown() {
@@ -53,5 +56,29 @@ func TestPacerWaitStopsWhenCancelled(t *testing.T) {
 	cancel()
 	if err := p.Wait(ctx); err == nil {
 		t.Fatal("Wait should return the context's error")
+	}
+}
+
+func TestPacerWaitRefusesWhileEmbeddingIsOff(t *testing.T) {
+	p := NewPacer("")
+	activated := make(chan struct{}, 1)
+	p.OnActivate(func() { activated <- struct{}{} })
+	off := p.Settings()
+	off.Enabled = false
+	if err := p.SetSettings(off); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Wait(context.Background()); err != ErrEmbeddingOff {
+		t.Fatalf("Wait = %v, want ErrEmbeddingOff", err)
+	}
+	on := off
+	on.Enabled = true
+	if err := p.SetSettings(on); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-activated:
+	case <-time.After(time.Second):
+		t.Fatal("switching embedding back on should queue the missed work")
 	}
 }

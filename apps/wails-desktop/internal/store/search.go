@@ -36,7 +36,19 @@ LIMIT ?`
 // the whole answer when nothing has been embedded yet. rel "" searches owned
 // and starred; Owner or Star narrows it.
 func (s *Store) SearchReposText(ctx context.Context, viewer string, rel Relation, query string, limit int) ([]SearchedRepo, error) {
-	match := ftsQuery(query)
+	return s.searchReposText(ctx, viewer, rel, ftsQuery(query), limit)
+}
+
+// SearchReposTextAll is SearchReposText where every word must match (prefix
+// terms joined by AND). A sentence-style query then usually finds nothing
+// rather than loose partial matches, which is what makes it safe to fuse
+// with semantic hits: it speaks up for names and keywords and stays quiet
+// otherwise (local-rag-evals SPEC.md).
+func (s *Store) SearchReposTextAll(ctx context.Context, viewer string, rel Relation, query string, limit int) ([]SearchedRepo, error) {
+	return s.searchReposText(ctx, viewer, rel, strings.ReplaceAll(ftsQuery(query), " OR ", " AND "), limit)
+}
+
+func (s *Store) searchReposText(ctx context.Context, viewer string, rel Relation, match string, limit int) ([]SearchedRepo, error) {
 	if match == "" {
 		// Punctuation only: FTS5 rejects an empty MATCH, and there is nothing
 		// to look for anyway.

@@ -3,6 +3,8 @@
    settings. Null slices from Go become []. */
 import { TelemetrySample, TelemetrySpike } from "@bindings/events";
 import type {
+  GPULoad,
+  MachineLoad,
   MinuteStats,
   Sample,
   Settings,
@@ -14,7 +16,7 @@ import { Events } from "@wailsio/runtime";
 import { useEffect } from "react";
 import { appendSample } from "./format";
 
-export type { MinuteStats, Sample, Settings as TelemetrySettings, Spike };
+export type { GPULoad, MachineLoad, MinuteStats, Sample, Settings as TelemetrySettings, Spike };
 
 export const TelemetryRecentKey = ["telemetry", "recent"];
 export const TelemetrySettingsKey = ["telemetry", "settings"];
@@ -36,6 +38,14 @@ export const telemetrySettingsQueryOptions = queryOptions({
 export const spikesQueryOptions = queryOptions({
   queryKey: TelemetrySpikesKey,
   queryFn: async () => (await Telemetry.Spikes(50)) ?? [],
+});
+
+/** Whole-machine CPU, RAM and GPU for the Embeddings widgets and Settings →
+    Performance; polled only while a component using it is mounted. */
+export const machineLoadQueryOptions = queryOptions({
+  queryKey: ["telemetry", "machine"],
+  queryFn: () => Telemetry.Machine(),
+  refetchInterval: 2_000,
 });
 
 /** Per-minute stats for the last `hours`. */

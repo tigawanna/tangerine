@@ -6,7 +6,12 @@ export {
     LiteRTService
 };
 
+export {
+    CoreMode
+} from "./models.js";
+
 export type {
     EmbeddingModelStatus,
+    EmbeddingSettings,
     Progress
 } from "./models.js";

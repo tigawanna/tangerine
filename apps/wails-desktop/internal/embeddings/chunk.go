@@ -5,21 +5,32 @@ import (
 	"strings"
 )
 
-// ChunkText splits text into encoder-sized chunks so a long README is fully
-// indexed instead of silently cut off at the model's context length. Chunks
-// share roughly an eighth of a window, so a sentence on a boundary is still
-// findable from both sides. If the model cannot prepare (not downloaded yet),
-// the text goes back whole: Embed then reports ErrEmbedderNotReady and the
-// ingest job is skipped rather than failed.
-func (m *EmbeddingGemmaModel) ChunkText(ctx context.Context, text string) []string {
+// ChunkDocument splits body into encoder-sized chunks so a long README is
+// fully indexed instead of silently cut off at the model's context length,
+// and puts prefix ("title: <repo> | text: ") in front of every chunk, so
+// each chunk names its repo (as in CraVfted; shared spec in local-rag-evals
+// SPEC.md). Chunks share roughly an eighth of a window, so a sentence on a
+// boundary is still findable from both sides. If the model cannot prepare
+// (not downloaded yet), the text goes back whole: Embed then reports
+// ErrEmbedderNotReady and the ingest job is skipped rather than failed.
+func (m *EmbeddingGemmaModel) ChunkDocument(ctx context.Context, prefix, body string) []string {
+	// mu guards the tokenizer and prepared state for the whole split. Nothing
+	// here waits on another lock, so Embed (which takes mu next) can't
+	// deadlock with it.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.prepareLocked(ctx); err != nil {
-		return []string{text}
+	if body == "" || m.prepareLocked(ctx) != nil {
+		return []string{prefix + body}
 	}
-	return splitText(text, m.encoderSequence, m.encoderSequence/8, func(s string) int {
-		return len(m.tokenizer.EncodeDocument(s))
-	})
+	count := func(s string) int { return len(m.tokenizer.EncodeDocument(s)) }
+	// Both counts include BOS and EOS, so the budget sits a couple of tokens
+	// under the window: a little room, never an overflow.
+	pieces := splitText(body, m.encoderSequence-count(prefix), m.encoderSequence/8, count)
+	chunks := make([]string, len(pieces))
+	for index, piece := range pieces {
+		chunks[index] = prefix + piece
+	}
+	return chunks
 }
 
 // splitText cuts text into chunks of at most maxTokens tokens, with about

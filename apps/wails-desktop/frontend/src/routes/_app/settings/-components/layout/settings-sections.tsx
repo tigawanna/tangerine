@@ -1,18 +1,28 @@
 /* The settings map: categories in the left rail, and the sections each one shows.
    Titles and keywords here only drive the rail and the search box; each section renders its own copy. */
-import { Activity, Palette, Sparkles, Type, type LucideIcon } from "lucide-react";
+import { Activity, Brain, Info, Palette, Sparkles, Type, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
+import { AboutAppCard } from "../about/AboutAppCard";
+import { VersionCard } from "../about/VersionCard";
 import { ColorsCard } from "../ColorsCard";
 import { EmbeddingsCard } from "../EmbeddingsCard";
+import { EmbeddingsSettingsCard } from "../EmbeddingsSettingsCard";
 import { FontCard } from "../FontCard";
 import { DataCard } from "../performance/DataCard";
 import { HistoryCard } from "../performance/HistoryCard";
 import { LiveCard } from "../performance/LiveCard";
+import { MachineCard } from "../performance/MachineCard";
 import { SpikesCard } from "../performance/SpikesCard";
 import { ScaleCard } from "../ScaleCard";
 import { ThemeModeCard } from "../ThemeModeCard";
 
-export type SettingsCategoryId = "appearance" | "fonts" | "ai" | "performance";
+export type SettingsCategoryId =
+  | "appearance"
+  | "fonts"
+  | "ai"
+  | "embeddings"
+  | "performance"
+  | "about";
 
 export type SettingsCategory = {
   id: SettingsCategoryId;
@@ -35,10 +45,22 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { id: "fonts", label: "Fonts", description: "Typeface and size", icon: Type },
   { id: "ai", label: "AI", description: "Local models and runtime", icon: Sparkles },
   {
+    id: "embeddings",
+    label: "Embeddings",
+    description: "Search by meaning: on or off, model, speed",
+    icon: Brain,
+  },
+  {
     id: "performance",
     label: "Performance",
     description: "This app's CPU and memory, spikes and crashes",
     icon: Activity,
+  },
+  {
+    id: "about",
+    label: "About",
+    description: "What Tangerine is, the version you run, and earlier releases",
+    icon: Info,
   },
 ];
 
@@ -72,11 +94,18 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     Component: ScaleCard,
   },
   {
-    id: "embeddings",
+    id: "local-ai",
     category: "ai",
     title: "Local AI",
     keywords: "ai embeddings embedding litert runtime model download search privacy local offline",
     Component: EmbeddingsCard,
+  },
+  {
+    id: "embedding-settings",
+    category: "embeddings",
+    title: "Embeddings",
+    keywords: "embeddings model on off pause disable cool down cores turbo threads cpu throttle",
+    Component: EmbeddingsSettingsCard,
   },
   {
     // "performance" is also the category id, so the live card is its anchor.
@@ -85,6 +114,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: "Live",
     keywords: "performance cpu memory ram live monitor usage",
     Component: LiveCard,
+  },
+  {
+    id: "performance-machine",
+    category: "performance",
+    title: "This computer",
+    keywords: "cpu memory ram gpu graphics machine system load",
+    Component: MachineCard,
   },
   {
     id: "performance-history",
@@ -106,6 +142,20 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     title: "Performance data",
     keywords: "performance monitor off disable history retention clear telemetry",
     Component: DataCard,
+  },
+  {
+    id: "about-app",
+    category: "about",
+    title: "What Tangerine is",
+    keywords: "about what is tangerine purpose why github search stars",
+    Component: AboutAppCard,
+  },
+  {
+    id: "about-version",
+    category: "about",
+    title: "Version",
+    keywords: "version update upgrade release downgrade previous older rollback download",
+    Component: VersionCard,
   },
 ];
 

@@ -22,7 +22,8 @@
     "noFallthroughCasesInSwitch": true,
     "paths": {
       "@/*": ["./src/*"],
-      "@bindings/*": ["./bindings/*"]
+      "@bindings/*": ["./bindings/*"],
+      "@repo/site-constants/*": ["../../../packages/site-constants/src/*"]
     }
   },
   "include": ["src", "bindings", "vite.config.ts"]

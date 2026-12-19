@@ -7,6 +7,8 @@ export {
 };
 
 export type {
+    GPULoad,
+    MachineLoad,
     MinuteStats,
     Sample,
     Settings,

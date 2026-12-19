@@ -119,4 +119,20 @@ func TestEmbeddingGemmaBundle(t *testing.T) {
 	if _, err := model.Embed(ctx, long); err != nil {
 		t.Fatalf("embed long text: %v", err)
 	}
+
+	// Chunked instead, every piece fits the window and carries the title.
+	prefix := "title: acme/storefront | text: "
+	chunks := model.ChunkDocument(ctx, prefix, long)
+	if len(chunks) < 2 {
+		t.Fatalf("got %d chunk(s) for a long README", len(chunks))
+	}
+	for _, chunk := range chunks {
+		if !strings.HasPrefix(chunk, prefix) {
+			t.Fatalf("chunk without the title: %.60q", chunk)
+		}
+		if tokens := len(model.tokenizer.EncodeDocument(chunk)); tokens > 128 {
+			t.Fatalf("chunk has %d tokens, window is 128", tokens)
+		}
+	}
+	t.Logf("long README: %d chunks", len(chunks))
 }

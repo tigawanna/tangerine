@@ -15,8 +15,12 @@ import (
 // run without one; Go interfaces are implicit, so *embeddings.Pacer
 // satisfies it without saying so.
 type Pacer interface {
+	// Wait returns embeddings.ErrEmbeddingOff while the user has embedding
+	// switched off; the job drops its work then (see handleRepoEmbedding).
 	Wait(ctx context.Context) error
 	Done(busy time.Duration)
+	// Active reports whether background embedding may run at all.
+	Active() bool
 }
 
 // Embedder turns a repo document into vectors of store.EmbeddingDims floats,
@@ -32,10 +36,12 @@ type Embedder interface {
 	// prompt, a document prompt) apply the query side here; plain models
 	// simply embed the text.
 	EmbedQuery(ctx context.Context, text string) ([]float32, error)
-	// ChunkText splits a document into the pieces this model can embed, in
-	// order. A model with a token limit returns several so a long README is
-	// indexed past its first window; one without returns the text as is.
-	ChunkText(ctx context.Context, text string) []string
+	// ChunkDocument splits body into the pieces this model can embed, in
+	// order, each with prefix (the "title: … | text: " head) in front, so
+	// every chunk names its repo. A model with a token limit returns several
+	// so a long README is indexed past its first window; one without returns
+	// prefix+body as is.
+	ChunkDocument(ctx context.Context, prefix, body string) []string
 }
 
 // ErrEmbedderNotReady, from Embed, skips the repo without failing the job.
@@ -79,8 +85,8 @@ func (e StubEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, e
 	return e.Embed(ctx, text)
 }
 
-// ChunkText implements Embedder: the stub has no token limit, so the whole
-// document is one chunk.
-func (StubEmbedder) ChunkText(_ context.Context, text string) []string {
-	return []string{text}
+// ChunkDocument implements Embedder: the stub has no token limit, so the
+// whole document is one chunk.
+func (StubEmbedder) ChunkDocument(_ context.Context, prefix, body string) []string {
+	return []string{prefix + body}
 }

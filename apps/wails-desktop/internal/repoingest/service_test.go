@@ -108,8 +108,8 @@ func (e *fakeEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
 	return e.Embed(context.Background(), "")
 }
 
-func (e *fakeEmbedder) ChunkText(_ context.Context, text string) []string {
-	return []string{text}
+func (e *fakeEmbedder) ChunkDocument(_ context.Context, prefix, body string) []string {
+	return []string{prefix + body}
 }
 
 // queue runs jobs in order, honouring dedup keys, in place of worker.JobQueueService.
@@ -261,10 +261,10 @@ type chunkingEmbedder struct {
 	chunks int
 }
 
-func (e *chunkingEmbedder) ChunkText(_ context.Context, text string) []string {
+func (e *chunkingEmbedder) ChunkDocument(_ context.Context, prefix, body string) []string {
 	out := make([]string, e.chunks)
 	for i := range out {
-		out[i] = fmt.Sprintf("%s#%d", text, i)
+		out[i] = fmt.Sprintf("%s%s#%d", prefix, body, i)
 	}
 	return out
 }

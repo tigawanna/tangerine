@@ -1,4 +1,5 @@
 import { subscribeToSession } from "@/data-access-layer/auth/session";
+import { migrateLegacyLocalAISwitch } from "@/data-access-layer/embeddings/settings";
 import { subscribeToIngestProgress } from "@/data-access-layer/github/repos";
 import { RoutePending } from "@/components/route-pending";
 // Paints the saved theme, font and scale before the first render.
@@ -50,6 +51,11 @@ queryClient.getQueryCache().subscribe((event) => {
     void router.invalidate();
   }
 });
+
+// Older versions kept "Enable local AI" in localStorage, out of Go's sight.
+void migrateLegacyLocalAISwitch()
+  .then(() => queryClient.invalidateQueries({ queryKey: ["embeddings", "settings"] }))
+  .catch(() => {});
 
 // Dev-only element picker for handing UI bugs to an agent:
 // Ctrl+Shift+E picks one element, Ctrl+Shift+L multi-selects.

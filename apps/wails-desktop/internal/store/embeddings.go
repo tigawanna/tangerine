@@ -16,13 +16,22 @@ import (
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/store/storegen"
 )
 
-// EmbeddingDims is the width of repo_embeddings.embedding: EmbeddingGemma's
-// 768. Another width needs a migration.
-const EmbeddingDims = 768
+// EmbeddingDims is the width of every vector in repo_embeddings: the first
+// 256 of EmbeddingGemma's 768 numbers, re-normalized (shared search spec,
+// repoingest/search_settings.go). The column's declared type still says
+// F32_BLOB(768); SQLite only reads a declared type for its affinity (BLOB),
+// so vectors of any width fit and no migration is needed. The width is part
+// of the model key, so vectors of another width are never compared.
+const EmbeddingDims = 256
 
-// Document is the text embedded for a repo, and its hash.
+// Document is the text embedded for a repo, and its hash. Prefix is the
+// model's document head ("title: <full name> | text: ") and Body the rest;
+// the embedder chunks Body and puts Prefix in front of every chunk, so each
+// chunk names its repo. Text is Prefix+Body, unchunked: what Hash covers.
 type Document struct {
 	RepoID int64
+	Prefix string
+	Body   string
 	Text   string
 	Hash   string
 }
@@ -42,13 +51,10 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 	var topics []string
 	_ = json.Unmarshal([]byte(row.Topics), &topics)
 
+	// A strings.Builder appends without copying the whole string each time.
 	var b strings.Builder
-
-	b.WriteString("title: ")
-	b.WriteString(row.FullName)
-	b.WriteString(" | text:")
+	prefix := "title: " + row.FullName + " | text: "
 	if row.Description.String != "" {
-		b.WriteString("\n")
 		b.WriteString(row.Description.String)
 	}
 	if row.Language.String != "" {
@@ -63,8 +69,10 @@ func (s *Store) Document(ctx context.Context, id int64) (Document, error) {
 		b.WriteString("\n\n")
 		b.WriteString(row.Readme.String)
 	}
-	sum := sha256.Sum256([]byte(b.String()))
-	return Document{RepoID: id, Text: b.String(), Hash: hex.EncodeToString(sum[:])}, nil
+	body := strings.TrimLeft(b.String(), "\n") // no description: start at the next part
+	text := prefix + body
+	sum := sha256.Sum256([]byte(text))
+	return Document{RepoID: id, Prefix: prefix, Body: body, Text: text, Hash: hex.EncodeToString(sum[:])}, nil
 }
 
 // EmbeddingHash is the content hash of repo id's chunk-0 embedding by model

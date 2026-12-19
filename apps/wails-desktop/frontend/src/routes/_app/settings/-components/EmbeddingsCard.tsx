@@ -44,7 +44,7 @@ export function EmbeddingsCard() {
 
   return (
     <SettingsCard
-      id="embeddings"
+      id="local-ai"
       title="Local AI"
       description="Small models run on this machine to make search smarter. Nothing leaves your device."
     >
@@ -52,8 +52,8 @@ export function EmbeddingsCard() {
         <div className="flex flex-col gap-1">
           <strong className="text-sm">Enable local AI</strong>
           <p className="text-xs text-muted-foreground">
-            Downloads a lightweight runtime once, then only the models you turn on. Models are small
-            and stored locally, and you stay in control of how much space they use.
+            Downloads a lightweight runtime once, then only the models you turn on. Turning it off
+            stops every local model, background embedding included; search uses text only.
           </p>
         </div>
         <Switch

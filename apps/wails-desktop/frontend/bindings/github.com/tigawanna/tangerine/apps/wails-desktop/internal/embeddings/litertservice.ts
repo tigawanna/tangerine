@@ -33,11 +33,11 @@ export function CancelDownload(): $CancellablePromise<void> {
 }
 
 /**
- * CoolDown reports whether background embedding rests between embeds so the
- * CPU stays cool (on by default).
+ * CoreThreads reports how many threads each core mode means on this machine,
+ * so the page can say "2 of 8 threads" rather than just "balanced".
  */
-export function CoolDown(): $CancellablePromise<boolean> {
-    return $Call.ByID(3954890468);
+export function CoreThreads(): $CancellablePromise<{ [_ in $models.CoreMode]?: number } | null> {
+    return $Call.ByID(1755250511);
 }
 
 /**
@@ -109,10 +109,21 @@ export function SelectModel(id: string): $CancellablePromise<void> {
 }
 
 /**
- * SetCoolDown turns the rests on or off and remembers the choice.
+ * SetSettings saves new settings and applies them: the model manager gets the
+ * new thread count (it reopens the model on the next embed), the pacer the
+ * rest. Switching embedding off makes queued embed jobs stop at their next
+ * chunk; switching it on queues every repo still missing a vector.
  */
-export function SetCoolDown(on: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3214501610, on);
+export function SetSettings(settings: $models.EmbeddingSettings): $CancellablePromise<$models.EmbeddingSettings> {
+    return $Call.ByID(694674002, settings);
+}
+
+/**
+ * Settings returns the user's local AI and embedding settings: the two
+ * on/off switches, cool-down and how many cores an embed may use.
+ */
+export function Settings(): $CancellablePromise<$models.EmbeddingSettings> {
+    return $Call.ByID(4072524884);
 }
 
 /**
@@ -121,4 +132,12 @@ export function SetCoolDown(on: boolean): $CancellablePromise<void> {
  */
 export function Status(): $CancellablePromise<$models.Progress> {
     return $Call.ByID(2767330155);
+}
+
+/**
+ * Throttled reports whether embedding is resting longer on its own because
+ * the machine is under heavy load (throttle.go).
+ */
+export function Throttled(): $CancellablePromise<boolean> {
+    return $Call.ByID(1609153807);
 }

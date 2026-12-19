@@ -27,6 +27,7 @@ import {
 import { backgroundTasks, type BackgroundTask } from "./background-tasks";
 import { PerfItem } from "./PerfItem";
 import { QueueControls } from "./QueueControls";
+import { VersionItem } from "./VersionItem";
 
 const itemClass =
   "flex h-full items-center gap-1.5 px-2 text-xs text-base-content/70 hover:bg-base-content/10 hover:text-base-content";
@@ -111,6 +112,7 @@ export function StatusBar() {
         >
           {activeModel ? activeModel : "No embedding model"}
         </Link>
+        <VersionItem itemClass={itemClass} />
       </div>
     </footer>
   );

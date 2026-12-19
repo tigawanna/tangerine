@@ -48,6 +48,14 @@ export function History(hours: number): $CancellablePromise<$models.MinuteStats[
 }
 
 /**
+ * Machine reports the whole machine's CPU, memory and GPU load (see
+ * machine.go). The Embeddings page polls it for its small usage widgets.
+ */
+export function Machine(): $CancellablePromise<$models.MachineLoad> {
+    return $Call.ByID(3103741173);
+}
+
+/**
  * Recent returns the last 10 minutes of samples, for the live chart's first
  * paint; telemetry:sample events keep it current after that.
  */

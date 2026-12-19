@@ -72,3 +72,7 @@ func (s *Service) BeginActivity(name string) int64 {
 
 // EndActivity ends what BeginActivity started. Unknown ids are ignored.
 func (s *Service) EndActivity(id int64) { activities.finish(id, time.Now()) }
+
+// Machine reports the whole machine's CPU, memory and GPU load (see
+// machine.go). The Embeddings page polls it for its small usage widgets.
+func (s *Service) Machine() MachineLoad { return Machine() }

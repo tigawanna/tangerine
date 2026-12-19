@@ -16,3 +16,4 @@ export {
   type InfoDietSourceKind,
   type StackCubeFace,
 } from "./info";
+export { tangerineAbout, type TangerineHighlight } from "./product";

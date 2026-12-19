@@ -8,10 +8,8 @@ import {
   useSelectEmbeddingModel,
 } from "@/data-access-layer/embeddings/models";
 import { useRuntimeProgress } from "@/data-access-layer/embeddings/runtime";
-import { useEmbedMissing } from "@/data-access-layer/embeddings/vectors";
-import { Download, RefreshCw } from "lucide-react";
+import { Download } from "lucide-react";
 import { useState } from "react";
-import { CoolDownSwitch } from "./models/CoolDownSwitch";
 import { ModelCard } from "./models/ModelCard";
 
 /**
@@ -23,7 +21,6 @@ export function ModelCatalogSection() {
   const activeModel = useActiveEmbeddingModel();
   const download = useDownloadEmbeddingModel();
   const select = useSelectEmbeddingModel();
-  const embedMissing = useEmbedMissing();
   const progress = useRuntimeProgress();
   const [downloadingAll, setDownloadingAll] = useState(false);
 
@@ -77,8 +74,6 @@ export function ModelCatalogSection() {
           </Button>
         ) : null}
       </div>
-
-      <CoolDownSwitch />
 
       {downloading ? (
         <div className="flex flex-col gap-1 rounded-lg border border-base-content/10 p-3">
@@ -138,31 +133,10 @@ export function ModelCatalogSection() {
         <p className="text-sm text-warning">Could not switch models: {String(select.error)}</p>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-base-content/15 p-3">
-        <p className="max-w-xl text-sm text-base-content/60">
-          Vectors are stored per model. Switching to a model with a different embedding space hides
-          the old vectors until the repositories are re-embedded.
-        </p>
-        <div className="flex items-center gap-2">
-          {embedMissing.data !== undefined ? (
-            <span className="text-xs text-base-content/60">Queued {embedMissing.data} repos.</span>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={embedMissing.isPending || !activeID}
-            onClick={() => embedMissing.mutate()}
-            data-test="embeddings-embed-missing"
-          >
-            <RefreshCw
-              className={embedMissing.isPending ? "size-4 animate-spin" : "size-4"}
-              aria-hidden
-            />
-            Re-embed missing
-          </Button>
-        </div>
-      </div>
+      <p className="text-xs text-base-content/60">
+        Vectors are stored per model. Switching to a model with a different embedding space hides
+        the old vectors until the repositories are re-embedded; Activity → Resume queues them.
+      </p>
     </section>
   );
 }

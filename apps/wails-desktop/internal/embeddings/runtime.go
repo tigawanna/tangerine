@@ -53,6 +53,8 @@ type Progress struct {
 
 // RuntimeOptions configures a LiteRTRuntime.
 type RuntimeOptions struct {
+	// Threads caps LiteRT's CPU (XNNPACK) thread pool; 0 lets LiteRT choose.
+	Threads int
 	// ModelPath is the .tflite file to compile.
 	ModelPath string
 	// LibDir is the directory holding libLiteRt. Empty means: LITERT_LIB if
@@ -182,11 +184,11 @@ func (r *LiteRTRuntime) EmbedQuery(ctx context.Context, text string) ([]float32,
 	return r.Embed(ctx, text)
 }
 
-// ChunkText is a no-op for a plain .tflite model: without a tokenizer there is
+// ChunkDocument is a no-op for a plain .tflite model: without a tokenizer there is
 // no way to know its context length, so the model gets the whole text and
 // handles it (or truncates it) itself.
-func (r *LiteRTRuntime) ChunkText(_ context.Context, text string) []string {
-	return []string{text}
+func (r *LiteRTRuntime) ChunkDocument(_ context.Context, prefix, body string) []string {
+	return []string{prefix + body}
 }
 
 // Close releases the compiled model. It is safe to call more than once.
@@ -218,11 +220,7 @@ func (r *LiteRTRuntime) openLocked(ctx context.Context) (*litert.Engine, error) 
 	if err != nil {
 		return nil, err
 	}
-	engine, err := litert.Open(ctx, r.opts.ModelPath,
-		litert.WithLibDir(libDir),
-		litert.WithAccelerator(litert.AccelCPU),
-		litert.WithLogSeverity(litert.LogWarning),
-	)
+	engine, err := litert.Open(ctx, r.opts.ModelPath, openOptions(libDir, r.opts.Threads)...)
 	if err != nil {
 		return nil, fmt.Errorf("embeddings: open %q: %w", r.opts.ModelPath, err)
 	}

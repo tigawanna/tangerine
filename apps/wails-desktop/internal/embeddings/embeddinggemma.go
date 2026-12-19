@@ -45,6 +45,9 @@ const (
 
 // EmbeddingGemmaOptions configures an EmbeddingGemmaModel.
 type EmbeddingGemmaOptions struct {
+	// Threads caps LiteRT's CPU (XNNPACK) thread pool for both models of the
+	// bundle; 0 lets LiteRT choose.
+	Threads int
 	// ModelSource is a local .litertlm path or an http(s) URL to download it
 	// from. Empty means nothing to run.
 	ModelSource string
@@ -294,20 +297,12 @@ func (m *EmbeddingGemmaModel) prepareLocked(ctx context.Context) error {
 		m.emit(Progress{Phase: PhaseFailed})
 		return err
 	}
-	embedder, err := litert.Open(ctx, embedderPath,
-		litert.WithLibDir(libDir),
-		litert.WithAccelerator(litert.AccelCPU),
-		litert.WithLogSeverity(litert.LogWarning),
-	)
+	embedder, err := litert.Open(ctx, embedderPath, openOptions(libDir, m.opts.Threads)...)
 	if err != nil {
 		m.emit(Progress{Phase: PhaseFailed})
 		return fmt.Errorf("embeddings: open EmbeddingGemma embedder: %w", err)
 	}
-	encoder, err := litert.Open(ctx, encoderPath,
-		litert.WithLibDir(libDir),
-		litert.WithAccelerator(litert.AccelCPU),
-		litert.WithLogSeverity(litert.LogWarning),
-	)
+	encoder, err := litert.Open(ctx, encoderPath, openOptions(libDir, m.opts.Threads)...)
 	if err != nil {
 		embedder.Close()
 		m.emit(Progress{Phase: PhaseFailed})

@@ -75,7 +75,11 @@ jobs:
             exit 1
           fi
           pkg=github.com/tigawanna/tangerine/apps/wails-desktop/internal/auth
-          echo "ldflags=-X $pkg.apiBaseURL=$API_URL -X $pkg.signInURL=$SIGN_IN_URL" >> "$GITHUB_OUTPUT"
+          # The version the status bar shows and Settings → About compares
+          # with GitHub Releases: desktop-v0.1.3 → 0.1.3.
+          version="${RELEASE_TAG#desktop-v}"
+          info=github.com/tigawanna/tangerine/apps/wails-desktop/internal/buildinfo
+          echo "ldflags=-X $pkg.apiBaseURL=$API_URL -X $pkg.signInURL=$SIGN_IN_URL -X $info.Version=$version" >> "$GITHUB_OUTPUT"
 
   quality:
     name: Desktop checks

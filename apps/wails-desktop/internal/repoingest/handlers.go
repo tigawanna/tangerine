@@ -233,6 +233,12 @@ func (s *RepoIngestService) handleRepoEmbedding(ctx context.Context, job worker.
 	if err != nil {
 		return err
 	}
+	// Switched off in Settings: drop the job. Switching back on queues every
+	// repo still missing a vector (Pacer.OnActivate → EmbedMissing), so
+	// nothing is lost by not holding it.
+	if s.d.Pacer != nil && !s.d.Pacer.Active() {
+		return nil
+	}
 	model := s.d.Embedder.Model()
 	if hash, err := db.EmbeddingHash(ctx, j.RepoID, model); err != nil {
 		return err
@@ -242,13 +248,16 @@ func (s *RepoIngestService) handleRepoEmbedding(ctx context.Context, job worker.
 	// One vector per chunk the model can hold, so the whole README is indexed.
 	// All of them are computed before anything is written: a failure halfway
 	// must not leave a document that looks current because chunk 0 landed.
-	chunks := s.d.Embedder.ChunkText(ctx, doc.Text)
+	chunks := s.d.Embedder.ChunkDocument(ctx, doc.Prefix, doc.Body)
 	vectors := make([][]float32, 0, len(chunks))
 	for _, chunk := range chunks {
 		// With cool-down on, wait out the rest after the previous embed (this
 		// job's or another's: the pacer is shared), then report this one.
 		if s.d.Pacer != nil {
 			if err := s.d.Pacer.Wait(ctx); err != nil {
+				if !s.d.Pacer.Active() {
+					return nil // switched off mid-document; see above
+				}
 				return err
 			}
 		}

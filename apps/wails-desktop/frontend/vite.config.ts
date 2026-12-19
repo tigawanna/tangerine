@@ -10,6 +10,11 @@ export default defineConfig({
   resolve: {
     alias: {
       "@bindings": fileURLToPath(new URL("./bindings", import.meta.url)),
+      // Shared product copy (packages/site-constants), read straight from
+      // source so the desktop needs no workspace dependency for plain data.
+      "@repo/site-constants": fileURLToPath(
+        new URL("../../../packages/site-constants/src", import.meta.url),
+      ),
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },

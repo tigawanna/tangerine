@@ -5,20 +5,9 @@ import {
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/embeddings";
 import { Events } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
+import { useEmbeddingSettings } from "./settings";
 
 export type { Progress };
-
-/** localStorage key; same "tangerine-desktop-*" family as appearance settings. */
-const EnabledKey = "tangerine-desktop-embeddings-enabled";
-
-/** Whether the user turned local AI on. Read once as the hook's initial state. */
-export function readEmbeddingsEnabled(): boolean {
-  return localStorage.getItem(EnabledKey) === "true";
-}
-
-function writeEmbeddingsEnabled({ enabled }: { enabled: boolean }): void {
-  localStorage.setItem(EnabledKey, String(enabled));
-}
 
 /**
  * 0-100 for the runtime progress bar. Go reports one file at a time, so a raw
@@ -40,11 +29,12 @@ export function subscribeToRuntimeProgress(onProgress: (progress: Progress) => v
 
 /**
  * Switch state, live download progress and the prepare call in one place.
- * Enabling persists the choice and starts the (idempotent) runtime download;
+ * Enabling saves the choice in Go and starts the (idempotent) runtime download;
  * progress arrives as events, so the promise never has to be awaited for UI.
  */
 export function useEmbeddingsRuntime() {
-  const [enabled, setEnabled] = useState(readEmbeddingsEnabled);
+  const { settings, update } = useEmbeddingSettings();
+  const enabled = settings.localAI;
   const [progress, setProgress] = useState<Progress | null>(null);
   const [highWater, setHighWater] = useState(0);
   const [preparing, setPreparing] = useState(false);
@@ -102,14 +92,14 @@ export function useEmbeddingsRuntime() {
     };
   }, [enabled]);
 
+  /** Off stops every local model, background embedding included (Go drops
+      queued embed jobs and search falls back to text). */
   function enable(): void {
-    writeEmbeddingsEnabled({ enabled: true });
-    setEnabled(true);
+    update({ localAI: true });
   }
 
   function disable(): void {
-    writeEmbeddingsEnabled({ enabled: false });
-    setEnabled(false);
+    update({ localAI: false });
   }
 
   const percent = progress?.phase === "ready" ? 100 : highWater;

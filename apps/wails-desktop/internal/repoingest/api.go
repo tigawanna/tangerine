@@ -155,6 +155,10 @@ func (s *RepoIngestService) Search(query string, relation string, limit int) ([]
 	// generous than the list reads' 10s; one inference after that is quick.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	if s.d.Pacer != nil && !s.d.Pacer.Active() {
+		// Local AI or embedding is off: answer from text only.
+		return db.SearchReposText(ctx, viewer, rel, query, limit)
+	}
 	vector, err := s.d.Embedder.EmbedQuery(ctx, query)
 	if errors.Is(err, ErrEmbedderNotReady) {
 		return db.SearchReposText(ctx, viewer, rel, query, limit)
@@ -162,16 +166,22 @@ func (s *RepoIngestService) Search(query string, relation string, limit int) ([]
 	if err != nil {
 		return nil, err
 	}
-	hits, err := db.SearchRepos(ctx, viewer, s.d.Embedder.Model(), rel, vector, limit)
+	semantic, err := db.SearchRepos(ctx, viewer, s.d.Embedder.Model(), rel, vector, limit)
 	if err != nil {
 		return nil, err
 	}
-	if len(hits) == 0 {
-		// The model ran but no repo has a vector yet (or none is close):
-		// a text match is still a useful answer.
+	semantic = withinDistance(semantic, MaxDistance)
+	words, err := db.SearchReposTextAll(ctx, viewer, rel, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(semantic) == 0 && len(words) == 0 {
+		// The model ran but no repo has a vector yet (or none is close),
+		// and no repo has every word: a looser text match is still a
+		// useful answer.
 		return db.SearchReposText(ctx, viewer, rel, query, limit)
 	}
-	return hits, nil
+	return fuseSearch(semantic, words, limit), nil
 }
 
 // SearchText is the fast, model-free half of search: it matches the query

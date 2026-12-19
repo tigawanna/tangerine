@@ -2,12 +2,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { SearchRelation } from "@/data-access-layer/github/repos";
 import { createFileRoute } from "@tanstack/react-router";
 import { Activity, type ReactNode } from "react";
-import { EmbeddingsActivitySection } from "./-components/EmbeddingsActivitySection";
-import { IndexesSection } from "./-components/IndexesSection";
+import { ActivitySection } from "./-components/activity/ActivitySection";
 import { ModelCatalogSection } from "./-components/ModelCatalogSection";
 import { StoredVectorsSection } from "./-components/StoredVectorsSection";
 
-const EmbeddingsTabs = ["models", "index", "vectors", "activity"] as const;
+const EmbeddingsTabs = ["models", "activity", "vectors"] as const;
 
 export type EmbeddingsTab = (typeof EmbeddingsTabs)[number];
 
@@ -22,13 +21,18 @@ type EmbeddingsSearch = {
 
 const TabLabels: Record<EmbeddingsTab, string> = {
   models: "Models",
-  index: "Index",
-  vectors: "Stored vectors",
   activity: "Activity",
+  vectors: "Stored vectors",
 };
 
 function isEmbeddingsTab(value: unknown): value is EmbeddingsTab {
   return typeof value === "string" && (EmbeddingsTabs as readonly string[]).includes(value);
+}
+
+/** "index" was its own tab before it merged into Activity; old links land there. */
+function parseTab(value: unknown): EmbeddingsTab | undefined {
+  if (value === "index") return "activity";
+  return isEmbeddingsTab(value) ? value : undefined;
 }
 
 function isSearchFilter(value: unknown): value is Exclude<SearchRelation, ""> {
@@ -39,7 +43,7 @@ export const Route = createFileRoute("/_app/embeddings/")({
   // The URL owns the tab and the stored-embeddings search: the ingest activity
   // chip can deep-link in, and going to a repo and back restores everything.
   validateSearch: (search: Record<string, unknown>): EmbeddingsSearch => ({
-    tab: isEmbeddingsTab(search.tab) ? search.tab : undefined,
+    tab: parseTab(search.tab),
     q: typeof search.q === "string" && search.q.trim() !== "" ? search.q : undefined,
     filter: isSearchFilter(search.filter) ? search.filter : undefined,
   }),
@@ -63,7 +67,7 @@ function EmbeddingsPage() {
 
   const panels: { value: EmbeddingsTab; content: ReactNode }[] = [
     { value: "models", content: <ModelCatalogSection /> },
-    { value: "index", content: <IndexesSection /> },
+    { value: "activity", content: <ActivitySection /> },
     {
       value: "vectors",
       content: (
@@ -75,7 +79,6 @@ function EmbeddingsPage() {
         />
       ),
     },
-    { value: "activity", content: <EmbeddingsActivitySection /> },
   ];
 
   return (

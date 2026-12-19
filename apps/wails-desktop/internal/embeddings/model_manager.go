@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -83,6 +84,9 @@ type EmbeddingModelManagerOptions struct {
 	PreferencesPath string
 	// SequenceLength is forwarded to EmbeddingGemmaModel.
 	SequenceLength int
+	// Threads caps LiteRT's CPU thread pool in every runtime it opens (see
+	// threads.go); SetThreads changes it later.
+	Threads int
 	// LibDir and CacheDir are forwarded to the runtimes' LiteRT staging.
 	LibDir   string
 	CacheDir string
@@ -336,7 +340,11 @@ func (m *EmbeddingModelManager) Embed(ctx context.Context, text string) ([]float
 	}
 	// No manager lock while embedding: the runtime has its own mutex, and
 	// Close waits for an in-flight Embed, so the pointer stays valid.
-	return runtime.Embed(ctx, text)
+	vector, err := runtime.Embed(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	return truncate(vector, repoingest.Dims), nil
 }
 
 // EmbedQuery delegates a search query to the active runtime, same as Embed:
@@ -346,17 +354,21 @@ func (m *EmbeddingModelManager) EmbedQuery(ctx context.Context, text string) ([]
 	if runtime == nil {
 		return nil, repoingest.ErrEmbedderNotReady
 	}
-	return runtime.EmbedQuery(ctx, text)
+	vector, err := runtime.EmbedQuery(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	return truncate(vector, repoingest.Dims), nil
 }
 
-// ChunkText delegates to the active runtime: only a runtime that knows its
-// tokenizer and context length can split a document usefully.
-func (m *EmbeddingModelManager) ChunkText(ctx context.Context, text string) []string {
+// ChunkDocument delegates to the active runtime: only a runtime that knows
+// its tokenizer and context length can split a document usefully.
+func (m *EmbeddingModelManager) ChunkDocument(ctx context.Context, prefix, body string) []string {
 	runtime := m.activeRuntime()
 	if runtime == nil {
-		return []string{text}
+		return []string{prefix + body}
 	}
-	return runtime.ChunkText(ctx, text)
+	return runtime.ChunkDocument(ctx, prefix, body)
 }
 
 // Model names the active embedding space in the store ("" when unknown).
@@ -364,12 +376,23 @@ func (m *EmbeddingModelManager) Model() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.runtime != nil {
-		return m.runtime.Model()
+		return withDims(m.runtime.Model())
 	}
 	if descriptor, ok := m.descriptor(m.activeID); ok {
-		return descriptor.ModelKey
+		return withDims(descriptor.ModelKey)
 	}
 	return ""
+}
+
+// withDims adds the vector width and document format to a store key
+// ("embeddinggemma-2-v2@256+doc2"), so changing Dims or DocFormat re-embeds
+// every repo instead of comparing vectors of two widths or formats. "" stays
+// "" (no model).
+func withDims(key string) string {
+	if key == "" {
+		return ""
+	}
+	return key + "@" + strconv.Itoa(repoingest.Dims) + repoingest.DocFormat
 }
 
 // Configured reports whether a model is selected.
@@ -473,6 +496,7 @@ func (m *EmbeddingModelManager) newRuntime(descriptor EmbeddingModelDescriptor) 
 			ModelPath:  source,
 			LibDir:     m.opts.LibDir,
 			CacheDir:   m.opts.CacheDir,
+			Threads:    m.opts.Threads,
 			Logf:       m.opts.Logf,
 			OnProgress: m.emit,
 		}), nil
@@ -481,6 +505,7 @@ func (m *EmbeddingModelManager) newRuntime(descriptor EmbeddingModelDescriptor) 
 		ModelSource:    source,
 		WorkDir:        m.opts.ModelsDir,
 		SequenceLength: m.opts.SequenceLength,
+		Threads:        m.opts.Threads,
 		LibDir:         m.opts.LibDir,
 		CacheDir:       m.opts.CacheDir,
 		Logf:           m.opts.Logf,

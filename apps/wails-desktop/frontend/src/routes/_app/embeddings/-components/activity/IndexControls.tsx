@@ -9,17 +9,16 @@ import {
 } from "@/data-access-layer/worker/queue";
 import { useQuery } from "@tanstack/react-query";
 import { Play, RotateCcw } from "lucide-react";
-import { QueueControls } from "../../-components/shell/status-bar/QueueControls";
+import { QueueControls } from "../../../-components/shell/status-bar/QueueControls";
 
 /**
- * What is indexed, at a glance: how far each stage of the pipeline has got
- * (fetched from GitHub, README read, embedded with the model in use), then
- * every model that has vectors stored. Stop and pause sit at the top, since
- * this is where someone looks when indexing gets in the way.
+ * The top of Activity: how many repositories are searchable, with Stop, Pause,
+ * Resume and Restart beside it, since this is where someone looks when
+ * indexing gets in the way. Further down (IndexCoverage): how far each stage
+ * of the pipeline has got and the vectors stored per model.
  */
-export function IndexesSection() {
+export function IndexControls() {
   const { data: status } = useIngestStatus();
-  const usage = useEmbeddingUsage();
   const { data: stats } = useQuery(queueActivityQueryOptions);
   const startIngest = useStartIngest();
   const embedMissing = useEmbedMissing();
@@ -34,19 +33,6 @@ export function IndexesSection() {
   const resuming = resumeQueue.isPending || startIngest.isPending || embedMissing.isPending;
   const restarting = stopAll.isPending || resuming;
   const actionError = resumeQueue.error ?? startIngest.error ?? embedMissing.error ?? stopAll.error;
-  const stages = [
-    {
-      label: "Repositories fetched",
-      value: repos,
-      hint: `${counts?.owned ?? 0} owned, ${counts?.starred ?? 0} starred`,
-    },
-    { label: "READMEs read", value: counts?.enriched ?? 0, hint: "Text the model embeds" },
-    {
-      label: "Embedded",
-      value: counts?.embedded ?? 0,
-      hint: status?.embeddingModel || "No model in use",
-    },
-  ];
 
   /** Ends a pause, resumes an open crawl and queues every repo still missing
       a vector. Go dedups the jobs, so a repeated click does not pile them up. */
@@ -113,7 +99,31 @@ export function IndexesSection() {
       {actionError ? (
         <p className="text-sm text-warning">Could not resume indexing: {String(actionError)}</p>
       ) : null}
+    </section>
+  );
+}
 
+/** How far each pipeline stage has got, and every model with vectors stored. */
+export function IndexCoverage() {
+  const { data: status } = useIngestStatus();
+  const usage = useEmbeddingUsage();
+  const counts = status?.counts;
+  const repos = counts?.repos ?? 0;
+  const stages = [
+    {
+      label: "Repositories fetched",
+      value: repos,
+      hint: `${counts?.owned ?? 0} owned, ${counts?.starred ?? 0} starred`,
+    },
+    { label: "READMEs read", value: counts?.enriched ?? 0, hint: "Text the model embeds" },
+    {
+      label: "Embedded",
+      value: counts?.embedded ?? 0,
+      hint: status?.embeddingModel || "No model in use",
+    },
+  ];
+  return (
+    <section className="flex flex-col gap-5" data-test="embeddings-index-coverage">
       <table className="w-full text-sm" data-test="embeddings-index-stages">
         <thead className="text-xs text-base-content/50">
           <tr className="border-b border-base-content/10">
