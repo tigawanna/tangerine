@@ -2,7 +2,7 @@ import { Input } from "@/components/ui/input";
 import { SearchRefining } from "@/components/search-pending";
 import type { SearchRelation, SearchedRepo } from "@/data-access-layer/github/repos";
 import { Search } from "lucide-react";
-import { Activity, useState, type ReactNode } from "react";
+import { Activity, type ReactNode } from "react";
 import { RepoSearchResults } from "./RepoSearchResults";
 import { useRepoSearch } from "./use-repo-search";
 
@@ -10,10 +10,13 @@ import { useRepoSearch } from "./use-repo-search";
  * Search box plus the content it filters, for the repo lists: while a query is
  * typed, the results panel shows and children are parked with Activity
  * (mounted, but hidden and no longer updating); clearing it brings them back
- * with their scroll and query state intact.
+ * with their scroll and query state intact. The query is controlled by the
+ * caller (the route keeps it in the URL), so it survives leaving the page.
  */
 export function RepoSearch({
   relation,
+  query,
+  onQueryChange,
   placeholder,
   onSelect,
   header,
@@ -21,6 +24,8 @@ export function RepoSearch({
   children,
 }: {
   relation: SearchRelation;
+  query: string;
+  onQueryChange: (query: string) => void;
   placeholder: string;
   onSelect: (hit: SearchedRepo) => void;
   /** Content above the input inside the sticky bar (ingest counts, errors). */
@@ -29,7 +34,6 @@ export function RepoSearch({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const [query, setQuery] = useState("");
   // Text hits first, semantic ones when the model is done; the hook keeps one
   // stable list in between and says when it is refining it.
   const { hits, searching, refining, isPending, isFetching, error } = useRepoSearch(
@@ -59,7 +63,7 @@ export function RepoSearch({
             <Input
               type="search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => onQueryChange(event.target.value)}
               placeholder={placeholder}
               className="pl-9"
               data-test="repos-search"

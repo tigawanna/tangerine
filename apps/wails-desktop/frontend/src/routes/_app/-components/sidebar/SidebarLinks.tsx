@@ -8,7 +8,9 @@ import {
   SidebarMenuSub,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { findTabByPath } from "@/modules/desktop-shell/tabs-state";
+import { useTabs } from "@/modules/desktop-shell/tabs-store";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { SidebarItem } from "./sidebar-routes";
 
@@ -37,6 +39,8 @@ export function SidebarLinks({
   const { state, toggleSidebar } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const collapsed = state === "collapsed";
+  const tabs = useTabs();
+  const navigate = useNavigate();
   const Container = nested ? SidebarMenuSub : SidebarMenu;
 
   return (
@@ -78,7 +82,18 @@ export function SidebarLinks({
         return (
           <SidebarMenuItem key={item.title}>
             <SidebarMenuButton asChild isActive={matches(pathname, item.href)} tooltip={item.title}>
-              <Link to={item.href} data-test={`sidebar-${normalizePath(item.href).slice(1)}`}>
+              <Link
+                to={item.href}
+                data-test={`sidebar-${normalizePath(item.href).slice(1)}`}
+                onClick={(event) => {
+                  // A page that already has a tab resumes it (search included),
+                  // like switching to an open file, instead of starting blank.
+                  const tab = findTabByPath({ state: tabs, path: item.href });
+                  if (!tab || tab.path === item.href || event.metaKey || event.ctrlKey) return;
+                  event.preventDefault();
+                  void navigate({ href: tab.path });
+                }}
+              >
                 <item.icon />
                 <span>{item.title}</span>
               </Link>

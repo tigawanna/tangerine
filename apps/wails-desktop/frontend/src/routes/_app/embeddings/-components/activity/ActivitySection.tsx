@@ -25,11 +25,17 @@ export function ActivitySection() {
       <QueueSection />
       <Block title="This computer">
         <MachineWidgets />
-        {throttled && active ? (
-          <p className="text-xs text-warning" role="status" data-test="embedding-throttled">
-            The computer is busy, so embedding is resting longer between items until it calms down.
-          </p>
-        ) : null}
+        {/* The status line keeps its slot, so the throttle toggling on and off
+            does not shove Speed and everything below it up and down. */}
+        <p
+          className="min-h-4 truncate text-xs text-warning"
+          role="status"
+          data-test="embedding-throttled"
+        >
+          {throttled && active
+            ? "The computer is busy, so embedding is resting longer between items until it calms down."
+            : null}
+        </p>
       </Block>
       <Block title="Speed">
         <SpeedControls disabled={!active} />

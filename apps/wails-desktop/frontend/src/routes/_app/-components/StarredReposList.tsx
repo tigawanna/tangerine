@@ -22,7 +22,13 @@ import { useRepoListPage } from "./use-repo-list-page";
  * Starred-only on purpose: the owned list has its own component, so neither
  * has to carry the other's variants.
  */
-export function StarredReposList() {
+export function StarredReposList({
+  query,
+  onQueryChange,
+}: {
+  query: string;
+  onQueryChange: (query: string) => void;
+}) {
   const status = useIngestStatus();
   const total = status.data?.counts.starred ?? 0;
   const [page, setPage] = useRepoListPage(total);
@@ -52,6 +58,8 @@ export function StarredReposList() {
 
       <RepoSearch
         relation="star"
+        query={query}
+        onQueryChange={onQueryChange}
         placeholder="Search your stars by meaning…"
         onSelect={(hit) => void navigate(repoDetailTarget(hit.repo))}
         header={

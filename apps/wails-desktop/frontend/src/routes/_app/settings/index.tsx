@@ -1,8 +1,6 @@
-import { Button } from "@/components/ui/button";
-import { isAtDefaults, resetAppearance, useAppearance } from "@/lib/appearance/store";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ResetAppearanceButton } from "./-components/ResetAppearanceButton";
 import { SettingsNav } from "./-components/layout/SettingsNav";
 import {
   categoryForHash,
@@ -61,7 +59,7 @@ function SettingsPage() {
                   : category.description}
               </p>
             </div>
-            {searching ? null : <ResetAppearanceButton />}
+            {searching ? null : <ResetAppearanceButton dataTest="desktop-settings-reset" />}
           </header>
           {sections.map((section) => (
             <section.Component key={section.id} />
@@ -72,21 +70,5 @@ function SettingsPage() {
         </div>
       </div>
     </div>
-  );
-}
-
-function ResetAppearanceButton() {
-  const appearance = useAppearance();
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={isAtDefaults({ value: appearance })}
-      onClick={resetAppearance}
-      data-test="desktop-settings-reset"
-    >
-      <RotateCcw className="size-3.5" aria-hidden />
-      Reset to defaults
-    </Button>
   );
 }

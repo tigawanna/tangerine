@@ -60,21 +60,21 @@ export function QueueControls({ size = "sm" }: { size?: "sm" | "xs" }) {
   }
   return (
     <div className="flex items-center gap-1">
-      {busy ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={buttonSize}
-          disabled={stopAll.isPending}
-          onClick={() => stopAll.mutate()}
-          title="Cancel running jobs and clear the queue. The next sync queues what is still needed."
-          data-test="queue-stop-all"
-        >
-          <Square className="size-3.5" aria-hidden />
-          Stop all
-        </Button>
-      ) : null}
+      {/* Always rendered (disabled when idle) so the row does not reflow
+          every time the queue drains or fills. */}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={buttonSize}
+        disabled={!busy || stopAll.isPending}
+        onClick={() => stopAll.mutate()}
+        title="Cancel running jobs and clear the queue. The next sync queues what is still needed."
+        data-test="queue-stop-all"
+      >
+        <Square className="size-3.5" aria-hidden />
+        Stop all
+      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

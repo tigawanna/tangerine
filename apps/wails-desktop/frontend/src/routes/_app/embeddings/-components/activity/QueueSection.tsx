@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DataPager } from "@/components/data-pager";
 import { cn } from "@/lib/utils";
 import {
@@ -9,7 +10,7 @@ import {
   useQueueJobs,
   type QueueJob,
 } from "@/data-access-layer/worker/queue";
-import { Ban, Play } from "lucide-react";
+import { Ban, ChevronRight, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 
 /**
@@ -17,16 +18,26 @@ import { useEffect, useState } from "react";
  * and the messages behind those counts (cancellable, forceable). The queries
  * poll every 5 s, so there is no refresh button. Dead letters are below, in
  * DeadLetters.
+ *
+ * Everything here keeps a fixed height while the numbers tick, because the
+ * gauges and controls below would jump with it: the wait line always renders,
+ * the job list is collapsed by default, rows are one fixed height, and once
+ * opened the list always holds a full page of rows (padded with blank slots)
+ * above a pager that is always there.
  */
 export function QueueSection() {
   const activity = useQueueActivity();
   const stats = activity.data;
   const [livePage, setLivePage] = useState(0);
+  const [listOpen, setListOpen] = useState(false);
   const jobs = useQueueJobs(livePage * QueuePageSize);
   const forceRunNow = useForceRunNow();
   const cancelJob = useCancelJob();
   const live = jobs.data ?? [];
   const liveTotal = stats ? stats.running + stats.waiting + stats.delayed : 0;
+  const showEmpty = !jobs.isPending && live.length === 0;
+  // Blank slots that pad the open list to a full page; the empty message takes one.
+  const fillerRows = Math.max(0, QueuePageSize - live.length - (showEmpty ? 1 : 0));
 
   // A page can empty out under the user as jobs finish or are cancelled.
   useEffect(() => {
@@ -51,40 +62,56 @@ export function QueueSection() {
         <Stat label="Dead" value={stats?.dead} hint="gave up" />
       </div>
 
-      {stats && stats.oldestWaitMs > 0 ? (
-        <p className="text-xs text-base-content/50">
-          The oldest due job has waited {formatWait(stats.oldestWaitMs)}.
-        </p>
-      ) : null}
+      <p className="text-xs text-base-content/50 tabular-nums" data-test="queue-oldest-wait">
+        {oldestWaitLine(stats)}
+      </p>
       {activity.error ? (
         <p className="text-sm text-warning">Could not read the queue: {String(activity.error)}</p>
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium tracking-wide text-base-content/50 uppercase">
-          In the queue
-        </h3>
-        {jobs.error ? (
-          <p className="text-sm text-warning">Could not read the queue: {String(jobs.error)}</p>
-        ) : null}
-        {!jobs.isPending && live.length === 0 ? (
-          <p className="text-sm text-base-content/60">Nothing queued. The worker is idle.</p>
-        ) : null}
-        {live.map((job) => (
-          <QueueJobRow
-            key={job.id}
-            job={job}
-            busy={forceRunNow.isPending || cancelJob.isPending}
-            onRunNow={() => forceRunNow.mutate(job.id)}
-            onCancel={() => cancel(job.id, job.kind)}
-          />
-        ))}
-        {forceRunNow.error || cancelJob.error ? (
-          <p className="text-sm text-warning">
-            Could not update the job: {String(forceRunNow.error ?? cancelJob.error)}
-          </p>
-        ) : null}
-        {liveTotal > 0 ? (
+      <Collapsible open={listOpen} onOpenChange={setListOpen} className="flex flex-col gap-2">
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="group flex w-fit items-center gap-1 text-xs font-medium tracking-wide text-base-content/50 uppercase hover:text-base-content"
+            data-test="queue-jobs-toggle"
+          >
+            <ChevronRight
+              className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
+              aria-hidden
+            />
+            In the queue
+            <span className="tabular-nums normal-case">({liveTotal})</span>
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-2" data-test="queue-jobs-list">
+          {jobs.error ? (
+            <p className="text-sm text-warning">Could not read the queue: {String(jobs.error)}</p>
+          ) : null}
+          {showEmpty ? (
+            <p className={cn("flex items-center text-sm text-base-content/60", queueRowHeight)}>
+              Nothing queued. The worker is idle.
+            </p>
+          ) : null}
+          {live.map((job) => (
+            <QueueJobRow
+              key={job.id}
+              job={job}
+              busy={forceRunNow.isPending || cancelJob.isPending}
+              onRunNow={() => forceRunNow.mutate(job.id)}
+              onCancel={() => cancel(job.id, job.kind)}
+            />
+          ))}
+          {/* Always a full page tall, so jobs arriving or finishing never move
+              the pager or anything below the list. */}
+          {Array.from({ length: fillerRows }, (_, index) => (
+            <div key={`filler-${index}`} className={queueRowHeight} aria-hidden />
+          ))}
+          {forceRunNow.error || cancelJob.error ? (
+            <p className="text-sm text-warning">
+              Could not update the job: {String(forceRunNow.error ?? cancelJob.error)}
+            </p>
+          ) : null}
           <DataPager
             page={livePage}
             pageSize={QueuePageSize}
@@ -93,11 +120,20 @@ export function QueueSection() {
             label="jobs"
             testId="queue-jobs-pager"
           />
-        ) : null}
-      </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
+
+/** The line under the counts; always one line tall, so it never pushes the list. */
+function oldestWaitLine(stats: { oldestWaitMs: number } | undefined): string {
+  if (!stats || stats.oldestWaitMs <= 0) return "No job is waiting.";
+  return `The oldest due job has waited ${formatWait(stats.oldestWaitMs)}.`;
+}
+
+/** Every queue row is this tall, error or not, so rows never change height. */
+const queueRowHeight = "h-14";
 
 /** One queue count with its label: the numbers are the point, so they lead. */
 function Stat({ label, value, hint }: { label: string; value?: number; hint?: string }) {
@@ -124,41 +160,49 @@ function QueueJobRow({
 }) {
   return (
     <article
-      className="flex items-start gap-3 rounded-lg border border-base-content/10 px-3 py-2"
+      className={cn(
+        "flex items-center gap-3 overflow-hidden rounded-lg border border-base-content/10 px-3",
+        queueRowHeight,
+      )}
       data-test={`queue-job-${job.id}`}
     >
-      <span
-        className={cn("mt-1.5 size-2 shrink-0 rounded-full", stateDot(job.state))}
-        aria-hidden
-      />
+      <span className={cn("size-2 shrink-0 rounded-full", stateDot(job.state))} aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex flex-wrap items-baseline gap-x-2">
+        <div className="flex min-w-0 items-baseline gap-x-2 whitespace-nowrap">
           <span className="font-mono text-xs font-medium">{job.kind}</span>
           <span className="text-xs text-base-content/40 tabular-nums">#{job.id}</span>
           {job.attempt > 0 ? (
             <span className="text-xs text-base-content/40">attempt {job.attempt}</span>
           ) : null}
+          {job.error ? (
+            <span className="min-w-0 truncate text-xs text-warning" title={job.error}>
+              {job.error}
+            </span>
+          ) : null}
         </div>
-        <p className="truncate font-mono text-[10px] text-base-content/40">{job.payload}</p>
-        {job.error ? <p className="line-clamp-1 text-xs text-warning">{job.error}</p> : null}
+        <p className="truncate font-mono text-[10px] text-base-content/40" title={job.payload}>
+          {job.payload}
+        </p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <span className="text-xs text-base-content/50 tabular-nums">{jobTiming(job)}</span>
         <div className="flex items-center gap-0.5">
-          {job.state === "running" ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              title="Run now"
-              aria-label={`Run ${job.kind} #${job.id} now`}
-              disabled={busy}
-              onClick={onRunNow}
-              data-test={`queue-job-run-${job.id}`}
-            >
-              <Play className="size-3.5" aria-hidden />
-            </Button>
-          )}
+          {/* Hidden, not removed, while running: the column keeps its width. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            title="Run now"
+            aria-label={`Run ${job.kind} #${job.id} now`}
+            aria-hidden={job.state === "running"}
+            tabIndex={job.state === "running" ? -1 : undefined}
+            className={job.state === "running" ? "invisible" : undefined}
+            disabled={busy || job.state === "running"}
+            onClick={onRunNow}
+            data-test={`queue-job-run-${job.id}`}
+          >
+            <Play className="size-3.5" aria-hidden />
+          </Button>
           <Button
             type="button"
             variant="ghost"

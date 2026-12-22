@@ -1,6 +1,7 @@
 import { ingestStatusQueryOptions, repoListQueryOptions } from "@/data-access-layer/github/repos";
 import { createFileRoute } from "@tanstack/react-router";
 import { StarredReposList } from "../-components/StarredReposList";
+import { validateRepoListSearch } from "../-components/search/repo-list-search";
 
 export const Route = createFileRoute("/_app/stars/")({
   // Also runs on link hover (defaultPreload: "intent"), so the first page is
@@ -12,5 +13,20 @@ export const Route = createFileRoute("/_app/stars/")({
       context.queryClient.ensureQueryData(ingestStatusQueryOptions),
     ]);
   },
-  component: () => <StarredReposList />,
+  validateSearch: validateRepoListSearch,
+  component: StarredReposListPage,
 });
+
+function StarredReposListPage() {
+  const { q } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <StarredReposList
+      query={q ?? ""}
+      // replace: typing should not leave one history entry per keystroke.
+      onQueryChange={(value) =>
+        void navigate({ to: "/stars", search: { q: value || undefined }, replace: true })
+      }
+    />
+  );
+}

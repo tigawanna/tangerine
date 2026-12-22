@@ -22,7 +22,13 @@ import { useRepoListPage } from "./use-repo-list-page";
  * time. Owned-only on purpose: /stars has its own component, so neither has
  * to carry the other's variants.
  */
-export function RepoList() {
+export function RepoList({
+  query,
+  onQueryChange,
+}: {
+  query: string;
+  onQueryChange: (query: string) => void;
+}) {
   const status = useIngestStatus();
   const total = status.data?.counts.owned ?? 0;
   const [page, setPage] = useRepoListPage(total);
@@ -52,6 +58,8 @@ export function RepoList() {
 
       <RepoSearch
         relation="owner"
+        query={query}
+        onQueryChange={onQueryChange}
         placeholder="Search your repositories by meaning…"
         onSelect={(hit) => void navigate(repoDetailTarget(hit.repo))}
         header={

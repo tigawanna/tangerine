@@ -4,7 +4,13 @@ import {
   type QueueJob,
   type Stats,
 } from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 export type { DeadJob, QueueJob, Stats };
 
@@ -27,6 +33,9 @@ export function queueJobsQueryOptions(offset: number, limit = QueuePageSize) {
     queryKey: ["worker", "jobs", limit, offset],
     queryFn: () => JobQueueService.Jobs(limit, offset),
     refetchInterval: 5_000,
+    // Keep the old page on screen while the next loads, or the list empties
+    // for a beat and everything below it jumps.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -35,6 +44,7 @@ export function deadJobsQueryOptions(offset: number, limit = QueuePageSize) {
   return queryOptions({
     queryKey: ["worker", "dead", limit, offset],
     queryFn: () => JobQueueService.DeadJobs(limit, offset),
+    placeholderData: keepPreviousData,
   });
 }
 

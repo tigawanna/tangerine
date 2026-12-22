@@ -173,7 +173,11 @@ export function RepoDetailPage({ fullName }: { fullName: string }) {
         <section className="flex min-w-0 flex-col gap-3">
           <h2 className="font-serif text-xl">README</h2>
           {repo.readme ? (
-            <ReadmeMarkdown markdown={repo.readme} repoUrl={repo.htmlUrl} />
+            <ReadmeMarkdown
+              markdown={repo.readme}
+              repoFullName={repo.fullName}
+              defaultBranch={repo.defaultBranch}
+            />
           ) : (
             <p className="text-sm text-base-content/50">No README stored for this repository.</p>
           )}

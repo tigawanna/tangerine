@@ -6,7 +6,6 @@ pnpm + Turbo monorepo. **Stack- and app-specific rules live in nested `AGENTS.md
 
 - `apps/web` — TanStack Start (GitHub dashboard). See [`apps/web/AGENTS.md`](apps/web/AGENTS.md).
 - `apps/wails-desktop` — the shipped desktop app: Wails v3 (Go auth/jobs + React WebView); Go module in root `go.work`. Released by `.github/workflows/desktop-release.yml`, installed via `scripts/install.sh` / `install.ps1`. See [`apps/wails-desktop/AGENTS.md`](apps/wails-desktop/AGENTS.md).
-- `apps/electron` — Electron + electron-vite shell (Better Auth Electron → `apps/api`). See [`apps/electron/AGENTS.md`](apps/electron/AGENTS.md).
 - `apps/api` — Hono API + Turso + Better Auth. See [`apps/api/AGENTS.md`](apps/api/AGENTS.md).
 
 Shared libraries live in `packages/*`. Auth is [`packages/auth`](packages/auth/AGENTS.md) (GitHub-only Better Auth pieces; apps own wiring). Auth flows: [`docs/auth.md`](docs/auth.md). Vercel / Turso / `/api` proxy: [`docs/vercel-deploy.md`](docs/vercel-deploy.md). SQLite engine consolidation, goose and sqlc for Go apps: [`docs/sqlite-consolidation.md`](docs/sqlite-consolidation.md).

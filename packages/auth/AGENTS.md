@@ -6,16 +6,6 @@ GitHub OAuth only — no email/password. App-specific wiring (plugins, DB adapte
 
 **Flows, gotchas, best practices:** [`docs/auth.md`](../../docs/auth.md). **Vercel proxy / Turso:** [`docs/vercel-deploy.md`](../../docs/vercel-deploy.md).
 
-## Exports
-
-| Import                       | Use for                                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `@repo/auth`                 | `authEnvSchema`, `createAuth`, `createAuthFromEnv`, roles, `getGithubAccessToken`, `ELECTRON_PROTOCOL_SCHEME` |
-| `@repo/auth/client`          | Vanilla `createAuthClient` (CLI, non-React)                                                                   |
-| `@repo/auth/react`           | React `createAuthClient` (optional `plugins`)                                                                 |
-| `@repo/auth/tanstack-start`  | `tanstackStartCookies` (same better-auth instance as the factory)                                             |
-| `@repo/auth/cli-credentials` | On-disk CLI tokens                                                                                            |
-
 ## App patterns
 
 ### Frontend → remote API (web / desktop UI)
