@@ -109,6 +109,18 @@ func fetch(ctx context.Context, client *http.Client, opts Options) ([]Release, [
 	return out, raw, nil
 }
 
+// Fetch lists the published releases for opts, newest version first. The
+// in-place updater (internal/updater) reads releases through it so both agree
+// on tag prefixes and asset names.
+func Fetch(ctx context.Context, client *http.Client, opts Options) ([]Release, error) {
+	list, _, err := fetch(ctx, client, opts)
+	return list, err
+}
+
+// AssetURL is the download URL of this platform's build ("" when the release
+// has none). A method, not a field, so it stays out of the page's JSON.
+func (r Release) AssetURL() string { return r.assetURL }
+
 // CompareVersions compares two dotted versions ("0.2.10" > "0.2.9"),
 // ignoring a leading "v" and any "-suffix". It returns -1, 0 or 1.
 func CompareVersions(a, b string) int {

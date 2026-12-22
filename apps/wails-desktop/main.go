@@ -21,6 +21,7 @@ import (
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/repoingest"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/reveal"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/telemetry"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/updater"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -167,6 +168,19 @@ func main() {
 		},
 	})
 
+	// Shared by the version list (internal/releases) and the in-place updater
+	// (internal/updater), so both read the same tags and pick the same build.
+	releaseOptions := releases.Options{
+		Repository:     "tigawanna/tangerine",
+		TagPrefix:      "desktop-v",
+		CurrentVersion: buildinfo.Version,
+		DevBuild:       updater.IsDevBuild(buildinfo.Version),
+		MatchAsset:     releases.AssetMatcher("tangerine", goruntime.GOOS, goruntime.GOARCH),
+		DownloadDir:    filepath.Join(xdg.UserDirs.Download, buildinfo.Name),
+		Reveal:         reveal.Path,
+	}
+	releasesService := releases.NewReleasesService(releaseOptions)
+
 	app := application.New(application.Options{
 		Name:        "Tangerine",
 		Description: "Tangerine desktop",
@@ -178,17 +192,12 @@ func main() {
 			application.NewService(jobs),
 			application.NewService(embeddings.NewLiteRTService(embeddingModels, embeddingPacer)),
 			application.NewService(telemetry.NewService(telemetryMonitor)),
-			// Versions for the status bar and Settings → About. Tangerine has
-			// no in-place updater yet, so a newer or earlier version is
-			// downloaded into ~/Downloads/Tangerine/<version>/ instead.
-			application.NewService(releases.NewReleasesService(releases.Options{
-				Repository:     "tigawanna/tangerine",
-				TagPrefix:      "desktop-v",
-				CurrentVersion: buildinfo.Version,
-				MatchAsset:     releases.AssetMatcher("tangerine", goruntime.GOOS, goruntime.GOARCH),
-				DownloadDir:    filepath.Join(xdg.UserDirs.Download, buildinfo.Name),
-				Reveal:         reveal.Path,
-			})),
+			// Versions for the status bar and Settings → About. Bound to the
+			// page as ReleasesService: Info, Refresh, InstallUpdate,
+			// DownloadVersion and RevealDownload are callable from JS. A newer
+			// version installs in place (below); an earlier one is downloaded
+			// into ~/Downloads/Tangerine/<version>/.
+			application.NewService(releasesService),
 		},
 		// One window: a second launch focuses the first instead.
 		SingleInstance: &application.SingleInstanceOptions{
@@ -219,6 +228,16 @@ func main() {
 		BackgroundColour: application.NewRGB(27, 25, 19),
 		URL:              "/",
 	})
+
+	// The Wails updater needs the app, so it is wired after application.New.
+	// SetInstaller then lets ReleasesService.InstallUpdate (the page's "Update
+	// now") open the update window. Dev builds (0.0.0) skip all of this.
+	if err := updater.Init(app, logger, releaseOptions); err == nil {
+		releases.SetInstaller(releasesService, updater.Installer(app))
+	} else if !updater.IsDevBuild(buildinfo.Version) {
+		logger.Error("updater unavailable", "error", err)
+	}
+	updater.CheckOnLaunch(app, logger)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

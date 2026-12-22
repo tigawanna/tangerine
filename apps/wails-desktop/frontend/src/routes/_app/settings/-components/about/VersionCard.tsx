@@ -1,13 +1,14 @@
 /* Settings → About: the version running, the newest release, and the five
-   before this one. Tangerine has no in-place updater yet, so a newer or an
-   earlier version is saved in the Downloads folder for the user to install;
-   a running app can't swap itself for another build. */
+   before this one. A newer release installs in place (UpdateNowButton) when
+   the build can update itself; an earlier one is saved in the Downloads
+   folder for the user to install. */
 import { Button } from "@/components/ui/button";
 import { useRefreshVersions, versionInfoQueryOptions } from "@/data-access-layer/releases/releases";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { formatRepoRelativeDate } from "../../../-components/repo-format";
 import { SettingsCard } from "../SettingsCard";
+import { UpdateNowButton } from "./UpdateNowButton";
 import { VersionRow } from "./VersionRow";
 
 export function VersionCard() {
@@ -40,7 +41,10 @@ export function VersionCard() {
       </div>
       {latest ? (
         <div className="flex flex-col gap-2" data-test="desktop-update-banner">
-          <h3 className="text-sm font-medium text-primary">New version</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-primary">New version</h3>
+            {info?.canSelfUpdate ? <UpdateNowButton version={latest.version} /> : null}
+          </div>
           <ul className="rounded-lg border border-primary/40 bg-primary/5">
             <VersionRow release={latest} />
           </ul>

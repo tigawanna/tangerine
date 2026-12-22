@@ -1,6 +1,7 @@
 /* The version at the right end of the status bar, always shown. When a newer
    release is out it reads "v0.1.2 → v0.1.3" in the accent colour; a click
-   opens a small menu with the details and a link to Settings → About. */
+   opens a small menu with the details, "Update now" when this build can
+   update itself, and a link to Settings → About. */
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,6 +11,7 @@ import { versionInfoQueryOptions } from "@/data-access-layer/releases/releases";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpCircle } from "lucide-react";
+import { UpdateNowButton } from "../../../settings/-components/about/UpdateNowButton";
 
 export function VersionItem({ itemClass }: { itemClass: string }) {
   const { data: info } = useQuery(versionInfoQueryOptions);
@@ -34,8 +36,9 @@ export function VersionItem({ itemClass }: { itemClass: string }) {
           {info.devBuild ? "Development build" : `Version ${info.current}`}
         </span>
         <span className="text-xs text-base-content/60">
-          {update ? `Version ${update.version} is available to download.` : "No newer release."}
+          {update ? `Version ${update.version} is available.` : "No newer release."}
         </span>
+        {update && info.canSelfUpdate ? <UpdateNowButton version={update.version} /> : null}
         <Link
           to="/settings"
           hash="about"

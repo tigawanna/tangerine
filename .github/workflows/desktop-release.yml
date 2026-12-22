@@ -12,6 +12,11 @@
 # public values baked into the binary (apps/wails-desktop/internal/auth/config.go):
 #   DESKTOP_API_URL      apps/api origin the app signs in against, e.g. https://api.example.com
 #   DESKTOP_SIGN_IN_URL  apps/web sign-in page, e.g. https://example.com/auth
+#
+# Repository secret (Settings → Secrets and variables → Actions → Secrets):
+#   UPDATER_SIGNING_KEY  base64 Ed25519 seed that signs each build for the
+#                        in-place updater (apps/wails-desktop/cmd/release-sign).
+#                        Its public half is internal/updater/updater-public-key.txt.
 name: Desktop release
 
 on:
@@ -188,10 +193,36 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The signer (cmd/release-sign) lives in the Go module, so check it out
+      # and set up Go; it only needs the standard library.
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/wails-desktop/go.mod
+          cache: false
+
       - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
+
+      # Installed copies check each build against the public key in
+      # apps/wails-desktop/internal/updater/updater-public-key.txt and refuse
+      # unsigned ones, so a missing secret stops the release here rather than
+      # publish something no installed copy can update to.
+      - name: Sign builds for the updater
+        env:
+          UPDATER_SIGNING_KEY: ${{ secrets.UPDATER_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATER_SIGNING_KEY" ]; then
+            echo "::error::UPDATER_SIGNING_KEY secret is not set"
+            exit 1
+          fi
+          dist="$PWD/dist"
+          (cd apps/wails-desktop && go run ./cmd/release-sign sign \
+            "$dist/tangerine-linux-amd64" \
+            "$dist/tangerine-windows-amd64.exe" \
+            "$dist/tangerine-darwin-universal.zip")
 
       - name: Generate checksums
         working-directory: dist
@@ -212,4 +243,5 @@ jobs:
             dist/tangerine-linux-amd64
             dist/tangerine-windows-amd64.exe
             dist/tangerine-darwin-universal.zip
+            dist/*.sig
             dist/SHA256SUMS

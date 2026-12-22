@@ -1,6 +1,7 @@
 /* The running version, the newest release, and the five before this one
-   (internal/releases). Tangerine has no in-place updater, so both a newer and
-   an earlier version are downloads. */
+   (internal/releases). A newer version installs in place through the Wails
+   updater (internal/updater) when `canSelfUpdate`; an earlier one, or any
+   version in a dev build, is a download. */
 import * as Releases from "@bindings/github.com/tigawanna/tangerine/apps/wails-desktop/internal/releases/releasesservice";
 import type {
   Release,
@@ -28,6 +29,15 @@ export function useRefreshVersions() {
     mutationFn: async () => withLists(await Releases.Refresh()),
     onSuccess: (info) => queryClient.setQueryData(versionInfoQueryOptions.queryKey, info),
   });
+}
+
+/**
+ * Opens the Wails update window for the newest release (Go:
+ * `ReleasesService.InstallUpdate` → `updater.Installer`). The window takes it
+ * from there: download, signature check, swap and restart.
+ */
+export function useInstallUpdate() {
+  return useMutation({ mutationFn: () => Releases.InstallUpdate() });
 }
 
 /** Saves one version's build in Downloads; resolves to the file's path. */
