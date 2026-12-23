@@ -2,6 +2,12 @@
 # and macOS and publishes a GitHub release in the shape scripts/install.sh and
 # scripts/install.ps1 expect.
 #
+# The Linux + Windows release is published as soon as those two builds pass.
+# macOS builds in parallel and attaches to the same release afterwards, so a
+# slow or unavailable macOS runner never holds up (or fails) the release the
+# other two platforms already got. Retry macOS with "Re-run failed jobs": it
+# re-runs the macOS job and the job that attaches it, nothing else.
+#
 # Releases come from main only:
 #   pnpm wails:release            (tags the next desktop-v* and pushes it)
 #   git tag desktop-v0.1.0 && git push origin desktop-v0.1.0   (commit must be on main)
@@ -133,6 +139,7 @@ jobs:
           name: linux-amd64
           path: apps/wails-desktop/bin/tangerine-linux-amd64
           if-no-files-found: error
+          overwrite: true
 
   windows:
     name: Windows (amd64)
@@ -161,6 +168,7 @@ jobs:
           name: windows-amd64
           path: apps/wails-desktop/bin/tangerine-windows-amd64.exe
           if-no-files-found: error
+          overwrite: true
 
   macos:
     name: macOS (universal)
@@ -185,10 +193,14 @@ jobs:
           name: darwin-universal
           path: tangerine-darwin-universal.zip
           if-no-files-found: error
+          overwrite: true
 
   release:
     name: Publish GitHub release
-    needs: [linux, windows, macos]
+    # Deliberately not waiting for macOS: this is the release Linux and
+    # Windows users install and update from, and GitHub's macOS runners are
+    # sometimes unavailable for long enough that the job is dropped.
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -201,10 +213,15 @@ jobs:
           go-version-file: apps/wails-desktop/go.mod
           cache: false
 
+      # Only the two builds this job publishes; release-macos adds the third.
       - uses: actions/download-artifact@v7
         with:
+          name: linux-amd64
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-amd64
+          path: dist
 
       # Installed copies check each build against the public key in
       # apps/wails-desktop/internal/updater/updater-public-key.txt and refuse
@@ -221,8 +238,7 @@ jobs:
           dist="$PWD/dist"
           (cd apps/wails-desktop && go run ./cmd/release-sign sign \
             "$dist/tangerine-linux-amd64" \
-            "$dist/tangerine-windows-amd64.exe" \
-            "$dist/tangerine-darwin-universal.zip")
+            "$dist/tangerine-windows-amd64.exe")
 
       - name: Generate checksums
         working-directory: dist
@@ -242,6 +258,60 @@ jobs:
           files: |
             dist/tangerine-linux-amd64
             dist/tangerine-windows-amd64.exe
-            dist/tangerine-darwin-universal.zip
             dist/*.sig
             dist/SHA256SUMS
+
+  release-macos:
+    name: Attach macOS build to the release
+    # Runs only when both succeeded. If macOS failed (or was never picked up
+    # by a runner), this job is skipped; "Re-run failed jobs" then re-runs
+    # macOS and this job together without touching the published release.
+    needs: [macos, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/wails-desktop/go.mod
+          cache: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: darwin-universal
+          path: dist
+
+      - name: Download the release checksums
+        working-directory: dist
+        run: gh release download "$RELEASE_TAG" --pattern SHA256SUMS --clobber
+
+      - name: Sign the macOS build for the updater
+        env:
+          UPDATER_SIGNING_KEY: ${{ secrets.UPDATER_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATER_SIGNING_KEY" ]; then
+            echo "::error::UPDATER_SIGNING_KEY secret is not set"
+            exit 1
+          fi
+          (cd apps/wails-desktop && go run ./cmd/release-sign sign \
+            "$GITHUB_WORKSPACE/dist/tangerine-darwin-universal.zip")
+
+      - name: Add the macOS lines to SHA256SUMS
+        working-directory: dist
+        run: |
+          # Idempotent: a re-run replaces the darwin lines instead of
+          # duplicating them. Consumers look lines up by file name.
+          grep -v 'tangerine-darwin-universal.zip' SHA256SUMS > SHA256SUMS.tmp || true
+          mv SHA256SUMS.tmp SHA256SUMS
+          sha256sum tangerine-darwin-universal.zip tangerine-darwin-universal.zip.sig >> SHA256SUMS
+
+      - name: Upload the macOS build
+        working-directory: dist
+        run: |
+          # Builds first, checksums last: a downloader must never see a
+          # SHA256SUMS line for a file that is not on the release yet.
+          gh release upload "$RELEASE_TAG" tangerine-darwin-universal.zip tangerine-darwin-universal.zip.sig --clobber
+          gh release upload "$RELEASE_TAG" SHA256SUMS --clobber
