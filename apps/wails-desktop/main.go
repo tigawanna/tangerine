@@ -22,6 +22,7 @@ import (
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/reveal"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/telemetry"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/updater"
+	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/windowstate"
 	"github.com/tigawanna/tangerine/apps/wails-desktop/internal/worker"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -216,7 +217,7 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	windowOptions := application.WebviewWindowOptions{
 		Title:  "Tangerine",
 		Width:  1280,
 		Height: 840,
@@ -227,7 +228,12 @@ func main() {
 		},
 		BackgroundColour: application.NewRGB(27, 25, 19),
 		URL:              "/",
-	})
+	}
+	// Open the way the user left it: same size, and maximised or full screen if it was.
+	windowStatePath := filepath.Join(xdg.StateHome, "Tangerine", "window.json")
+	windowstate.Restore(windowStatePath, &windowOptions)
+	window := app.Window.NewWithOptions(windowOptions)
+	windowstate.Remember(window, windowStatePath, windowOptions, logger)
 
 	// The Wails updater needs the app, so it is wired after application.New.
 	// SetInstaller then lets ReleasesService.InstallUpdate (the page's "Update
