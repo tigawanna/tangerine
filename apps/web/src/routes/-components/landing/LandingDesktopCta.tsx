@@ -4,6 +4,16 @@ import { useState } from "react";
 
 const SCRIPTS_URL = "https://raw.githubusercontent.com/tigawanna/tangerine/main/scripts";
 
+const INSTALLER_REPO = "https://github.com/tigawanna/app-installer";
+const INSTALLER_FILES = `${INSTALLER_REPO}/releases/latest/download`;
+
+/** App Installer: a small program that installs, updates and removes the desktop apps. */
+const installers = [
+  { id: "windows", label: "Windows", href: `${INSTALLER_FILES}/app-installer-windows-amd64.exe` },
+  { id: "macos", label: "macOS", href: `${INSTALLER_FILES}/app-installer-darwin-universal.zip` },
+  { id: "linux", label: "Linux", href: `${INSTALLER_FILES}/app-installer-linux-amd64` },
+] as const;
+
 const platforms = [
   {
     id: "unix",
@@ -73,6 +83,36 @@ export function LandingDesktopCta() {
         </div>
 
         <div className="border-landing-border bg-landing-surface-raised flex flex-col gap-3 rounded-xl border p-4">
+          <div>
+            <h3 className="text-landing-fg text-sm font-semibold">Download the installer</h3>
+            <p className="text-landing-fg-muted mt-1 text-sm">
+              A small app that installs, updates and removes Tangerine for you.{" "}
+              <a
+                href={`${INSTALLER_REPO}#open-it-the-first-time`}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-landing-amber underline underline-offset-2"
+              >
+                Opening it the first time
+              </a>
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {installers.map((installer) => (
+              <a
+                key={installer.id}
+                href={installer.href}
+                className="landing-cta-primary landing-cta-compact inline-flex items-center gap-2"
+                data-test={`landing-desktop-installer-${installer.id}`}
+              >
+                <Download className="size-4" aria-hidden />
+                {installer.label}
+              </a>
+            ))}
+          </div>
+          <h3 className="border-landing-border text-landing-fg mt-2 border-t pt-4 text-sm font-semibold">
+            Or run one command
+          </h3>
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Your platform">
             {platforms.map((p) => (
               <button
